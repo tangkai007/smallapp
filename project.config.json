@@ -1,7 +1,7 @@
 {
-  "description": "离线可玩的微信小游戏 2048（原生小程序，无网络请求）",
+  "description": "离线可玩的微信小游戏 方块拼图（原生小程序，Canvas 2D，无网络请求）",
   "appid": "touristappid",
-  "projectname": "g2048-offline",
+  "projectname": "bp-block-puzzle-offline",
   "compileType": "miniprogram",
   "miniprogramRoot": "./",
   "libVersion": "2.20.0",

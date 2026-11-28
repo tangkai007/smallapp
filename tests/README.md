@@ -4,42 +4,63 @@
 
 ## 运行
 
-在项目根目录执行：
+在项目根目录执行（需 Node 14+，无 npm 依赖）：
 
 ```bash
+node tests/board.test.js
 node tests/engine.test.js
 node tests/state.test.js
+node tests/qa-supplement.test.js
 ```
 
 或一次跑完：
 
 ```bash
-node tests/engine.test.js && node tests/state.test.js
+node tests/board.test.js && node tests/engine.test.js && node tests/state.test.js && node tests/qa-supplement.test.js
 ```
 
-## 覆盖范围
+## 覆盖范围（共 64 项）
 
-`engine.test.js`（16 项）
+`board.test.js`（18 项）
 
-- 四方向拆线顺序、压紧与 `i+=2` 合并
-- `[2,2,2,2]→[4,4,0,0]`、`[4,4,8,0]→[8,8,0,0]`、隔空合并、禁止连锁合并
-- 横向/纵向四向滑动、gained 累加、trace / merges 结构
-- 无效滑动不生成新块且不消耗随机数；有效滑动恰好消耗两次 `next()`
-- mulberry32 同种子可复现、状态可序列化恢复
-- `hasMoves` / `checkStatus` 胜负判定优先级
+- 100 格空盘、cells / tray 合法性校验
+- `canPlace` 越界、重叠、合法索引
+- `place` 纯函数性与非法回退
+- `findFullLines` 满行 / 满列 / 多行多列
+- `clearLines` 交叉点去重、无满行时不变
+- `hasAnyPlacement` 孤立空格与横条、槽全空
+- 形状集边界与颜色、形状袋抽取复现
 
-`state.test.js`（15 项）
+`engine.test.js`（18 项）
 
-- 新局两块、同种子复现、不同种子产生不同盘面
-- 无效滑动不改状态；有效滑动 `READY→MOVING`、计分与 best 更新
-- 动画期输入锁、180ms 提交后的 `READY|WON|LOST`
-- 胜利后可继续挑战、失败判定、快照序列化/恢复后继续走同一序列
-- 非法快照冷启动被拒绝、pref 校验、best 清洗
-- **零网络证据**：扫描 `core/` 源码，断言不含设备 API、`request`、`cloud`、`ad`、`http`、网络/云开发/广告字样
+- 放置合法性四种 reason：`locked` / `invalid_slot` / `invalid_place` / 接受
+- 计分：放置格数×1；同消 k=1/2/3/4 得 10/30/60/100
+- 三槽用尽补块、未用尽不补块、rngState 推进
+- 无解判定 OVER 与仍有解 READY
+- `ANIMATING` 相位、`pending` 与 180ms 提交结果
+- `applyPlacement` 纯函数性、消除动画数据
+
+`state.test.js`（13 项）
+
+- pref / best 清洗、`createNewGame` 与种子复现
+- 快照合法性校验（v / phase / cells / tray / 数值 / uint32）
+- `restoreGame` 字段还原、`toSession` 动画态归一化
+- 快照回滚：ANIMATING 落盘后冷启动与 commit 后一致
+- 恢复后走同一随机序列、死盘兜底 OVER、best 保底
+
+`qa-supplement.test.js`（15 项）
+
+- 连续 10 次有效落子：零联网 API、盘面合法、可提交推进
+- 无效落点轻反馈、不改盘、不落盘
+- `onHide` 动画中提交 + 落盘一致性
+- 存储写满降级只保 best、异常存储值清洗
+- 零网络静态扫描：`core/` 无设备/联网/云/广告字样；全产品源码无联网/登录/广告 API；无 DAU/埋点/上报代码
+- 调试桥门控（默认关闭 / 显式种子启用 / `onUnload` 清理）
+- 触摸坐标映射（含缩放）、完整拖拽流程、固定种子复现、落盘一致性
 
 ## 零网络人工复核
 
 ```bash
-# 全工程（core 必须为 0；仅 services/ 与 pages/game/game.js 允许出现 wx.）
-grep -rnE "wx\.|wx\.request|cloud|ad" core/ || echo "core clean"
+# core/ 必须 0 命中；仅 services/ 与 pages/game/game.js 允许出现 wx.
+grep -rnE "wx\.|request|cloud|https?://" core/ || echo "core clean"
 ```

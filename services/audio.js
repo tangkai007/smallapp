@@ -2,10 +2,9 @@
 // 全工程唯一接触 wx API 的地方之一。音效为可选本地资源：
 // 文件缺失、解码失败、基础库不支持时全部静默降级，不影响玩法。
 var SOURCES = {
-  spawn: 'assets/sounds/spawn.wav',
-  merge: 'assets/sounds/merge.wav',
-  win: 'assets/sounds/win.wav',
-  lose: 'assets/sounds/lose.wav'
+  place: 'assets/sounds/place.wav',
+  clear: 'assets/sounds/clear.wav',
+  over: 'assets/sounds/over.wav'
 };
 
 var cache = {};

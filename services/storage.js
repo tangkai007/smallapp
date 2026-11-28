@@ -52,7 +52,7 @@ function getSession() {
   return stateCore.isValidSession(s) ? s : null;
 }
 
-// 写满/失败降级为只存 best，内存状态继续运行；不抛错、不弹窗。
+// 写满/失败降级为只写 best，内存状态继续运行；不抛错、不弹窗。
 function saveSession(session, best) {
   var ok = write(K.SESSION, session);
   if (!ok) {

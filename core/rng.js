@@ -1,7 +1,7 @@
 'use strict';
 
 // mulberry32：32 位无符号整数状态，可完整序列化 / 恢复。
-// 生成顺序在 board.spawnTile 中固定：先 next() 选空位，再 next() 决定 2/4。
+// 形状补充由 shapes.drawShapes 每次消耗一次 next()，因此 rngState 可完整复现补充序列。
 function createRng(seed) {
   var state = seed >>> 0;
   function next() {

@@ -1,19 +1,18 @@
 <view class="page">
   <view class="safe-top"></view>
 
-  <view class="header">
-    <view class="title-wrap">
-      <text class="title">2048</text>
-      <text class="subtitle">滑动合并 · 目标 2048</text>
+  <view class="hud">
+    <view class="brand">
+      <text class="title">方块拼图</text>
+      <text class="subtitle">离线单机 · 10×10 棋盘</text>
     </view>
     <view class="scores">
       <view class="score-box">
-        <text class="score-label">当前分</text>
+        <text class="score-label">分数</text>
         <text class="score-value">{{score}}</text>
-        <text wx:if="{{newRecord}}" class="record-badge">新纪录!</text>
       </view>
       <view class="score-box">
-        <text class="score-label">最高分</text>
+        <text class="score-label">最高</text>
         <text class="score-value">{{best}}</text>
       </view>
     </view>
@@ -25,24 +24,15 @@
     <button class="tool-btn primary" size="mini" bindtap="onRestart">重开</button>
   </view>
 
-  <view class="board-wrap {{shake ? 'is-shake' : ''}}"
-        bindtouchstart="onTouchStart" bindtouchend="onTouchEnd">
-    <view class="board">
-      <view class="bg-layer">
-        <view class="grid-bg" wx:for="{{bgCells}}" wx:key="*this"></view>
-      </view>
-      <view wx:for="{{tiles}}" wx:key="id" class="tile"
-            style="transform: translate3d({{item.x}}rpx, {{item.y}}rpx, 0);">
-        <view class="tile-inner tile-{{item.level}} {{item.anim ? 'anim-' + item.anim : ''}}">
-          <text>{{item.value}}</text>
-        </view>
-      </view>
-    </view>
+  <view class="canvas-wrap {{shake ? 'is-shake' : ''}}">
+    <canvas type="2d" id="gameCanvas" class="game-canvas"
+            bindtouchstart="onTouchStart" bindtouchmove="onTouchMove"
+            bindtouchend="onTouchEnd" bindtouchcancel="onTouchCancel"></canvas>
   </view>
 
   <view class="footer">
-    <text class="hint">手指滑动棋盘即可移动方块</text>
-    <text class="hint-sub">相同数字相遇即合并 · 全程离线可玩</text>
+    <text class="hint">拖动下方方块到棋盘，填满整行或整列即消除</text>
+    <text class="hint-sub">无计时 · 无下落 · 飞行模式也能玩</text>
   </view>
 
   <view class="safe-bottom"></view>
@@ -51,36 +41,35 @@
   <view wx:if="{{showTutorial}}" class="overlay" catchtouchmove="noop">
     <view class="modal">
       <text class="modal-title">怎么玩？</text>
-      <text class="modal-line">手指在棋盘上向上下左右滑动，所有方块会朝该方向移动。</text>
-      <text class="modal-line">两个相同数字碰到一起会合并成它们的和，例如 2+2=4。</text>
-      <text class="modal-line">每次有效移动后会随机出现一个新方块（2 或 4），合成 2048 即获胜。</text>
-      <text class="modal-line">游戏完全离线，进度会自动保存在本机。</text>
+      <text class="modal-line">1. 从下方三个方块中拖一个到棋盘上。</text>
+      <text class="modal-line">2. 填满一整行或一整列，该行列立即消除并得分。</text>
+      <text class="modal-line">3. 三个方块都用完会自动补一批新的。</text>
+      <text class="modal-line">4. 剩余方块都放不下时游戏结束。分数与最高分保存在本机。</text>
       <button class="modal-btn" bindtap="onDismissTutorial">开始游戏</button>
     </view>
   </view>
 
-  <!-- 常驻规则入口打开的浮层 -->
+  <!-- 常驻规则入口 -->
   <view wx:if="{{showRules}}" class="overlay" catchtouchmove="noop" bindtap="onHideRules">
     <view class="modal" catchtap="noop">
       <text class="modal-title">游戏规则</text>
-      <text class="modal-line">1. 四向滑动，整盘方块同时移动。</text>
-      <text class="modal-line">2. 相同数字合并一次，每步每块最多合并一次。</text>
-      <text class="modal-line">3. 合并得分累加；有效移动后随机新增一块。</text>
-      <text class="modal-line">4. 出现 2048 即胜利，可选择继续挑战更高分。</text>
-      <text class="modal-line">5. 棋盘填满且无法合并时游戏结束。</text>
-      <text class="modal-line">6. 最高分与当前进度保存在本机，飞行模式也能玩。</text>
+      <text class="modal-line">1. 棋盘 10×10，每次提供 3 个不规则方块。</text>
+      <text class="modal-line">2. 拖放落子，放置后不可移动、不可旋转。</text>
+      <text class="modal-line">3. 放置得「格数×1」分；同消 k 行列得 10×k(k+1)/2 分。</text>
+      <text class="modal-line">4. 三块用完自动补充；无处可放即结束。</text>
+      <text class="modal-line">5. 无计时、无下落、无网络请求，进度自动保存在本机。</text>
       <button class="modal-btn" bindtap="onHideRules">知道了</button>
     </view>
   </view>
 
-  <!-- 胜利 / 失败弹层 -->
-  <view wx:if="{{result}}" class="overlay" catchtouchmove="noop">
+  <!-- 结束弹层 -->
+  <view wx:if="{{result === 'over'}}" class="overlay" catchtouchmove="noop">
     <view class="modal result-modal">
-      <text class="modal-title">{{result === 'won' ? '达成 2048！' : '游戏结束'}}</text>
-      <text class="modal-line">{{result === 'won' ? '你已合成 2048，还能继续挑战更高分。' : '棋盘已满且无法合并，再来一局吧。'}}</text>
+      <text class="modal-title">游戏结束</text>
+      <text class="modal-line">剩余方块都放不下了，再来一局吧。</text>
       <text class="result-score">本局得分 {{score}}</text>
-      <button wx:if="{{result === 'won'}}" class="modal-btn" bindtap="onContinue">继续挑战</button>
-      <button class="modal-btn ghost" bindtap="onRestart">再来一局</button>
+      <text class="result-best">最高分 {{best}}</text>
+      <button class="modal-btn" bindtap="onRestart">再来一局</button>
     </view>
   </view>
 </view>

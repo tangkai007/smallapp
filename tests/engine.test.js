@@ -1,10 +1,10 @@
 'use strict';
 // 直接 node tests/engine.test.js 运行，零外部依赖。
 var assert = require('assert');
-var engine = require('../core/engine');
-var board = require('../core/board');
-var rngLib = require('../core/rng');
 var C = require('../core/constants');
+var board = require('../core/board');
+var engine = require('../core/engine');
+var shapes = require('../core/shapes');
 
 var passed = 0;
 function test(name, fn) {
@@ -12,139 +12,215 @@ function test(name, fn) {
   passed++;
   console.log('  ok  ' + name);
 }
-function rows(r0, r1, r2, r3) {
-  return [].concat(r0, r1, r2, r3);
+function empty() { return board.createEmptyBoard(); }
+function full() {
+  var cells = empty();
+  for (var i = 0; i < C.CELL_COUNT; i++) cells[i] = 'square';
+  return cells;
 }
-var E = [0, 0, 0, 0];
-function row4(r) { return rows(r, E, E, E); }
+function mkState(cells, tray, overrides) {
+  var base = {
+    phase: C.PHASE.READY,
+    cells: cells.slice(),
+    tray: tray.slice(),
+    score: 0,
+    best: 0,
+    rngState: 12345,
+    seed: 12345,
+    pref: { v: 1, muted: false, tutorialDone: false },
+    pending: null
+  };
+  return Object.assign(base, overrides || {});
+}
+function checkerboard() {
+  var cells = full();
+  for (var r = 0; r < C.SIZE; r++) {
+    for (var c = 0; c < C.SIZE; c++) {
+      if ((r + c) % 2 === 1) cells[r * C.SIZE + c] = 0;
+    }
+  }
+  return cells;
+}
 
 console.log('engine.test.js');
 
-test('方向线按边缘向内排列', function () {
-  assert.deepStrictEqual(engine.LINES.left[0], [0, 1, 2, 3]);
-  assert.deepStrictEqual(engine.LINES.right[0], [3, 2, 1, 0]);
-  assert.deepStrictEqual(engine.LINES.up[0], [0, 4, 8, 12]);
-  assert.deepStrictEqual(engine.LINES.down[0], [12, 8, 4, 0]);
+test('放置得分 = 格数 × 1', function () {
+  var s = mkState(empty(), ['dot', null, null]);
+  var out = engine.applyPlacement(s, 0, 0, 0);
+  assert.strictEqual(out.accepted, true);
+  assert.strictEqual(out.result.placeScore, 1);
+  assert.strictEqual(out.result.lineCount, 0);
+  assert.strictEqual(out.result.gained, 1);
+  assert.strictEqual(out.state.score, 1);
 });
 
-test('合并 [2,2,2,2] -> [4,4,0,0]，gained=8', function () {
-  var r = engine.move(row4([2, 2, 2, 2]), 'left');
-  assert.deepStrictEqual(r.cells.slice(0, 4), [4, 4, 0, 0]);
-  assert.strictEqual(r.gained, 8);
-  assert.strictEqual(r.moved, true);
-  assert.strictEqual(r.merges.length, 2);
+test('非法槽位（越界索引 / 空槽）reason=invalid_slot', function () {
+  var s = mkState(empty(), ['dot', null, null]);
+  assert.strictEqual(engine.applyPlacement(s, 3, 0, 0).reason, 'invalid_slot');
+  assert.strictEqual(engine.applyPlacement(s, -1, 0, 0).reason, 'invalid_slot');
+  assert.strictEqual(engine.applyPlacement(s, 1, 0, 0).reason, 'invalid_slot');
 });
 
-test('合并 [4,4,8,0] -> [8,8,0,0]，gained=8', function () {
-  var r = engine.move(row4([4, 4, 8, 0]), 'left');
-  assert.deepStrictEqual(r.cells.slice(0, 4), [8, 8, 0, 0]);
-  assert.strictEqual(r.gained, 8);
+test('非法落点（越界 / 重叠）reason=invalid_place 且状态不变', function () {
+  var s = mkState(empty(), ['h2', null, null]);
+  var out = engine.applyPlacement(s, 0, 9, 9);
+  assert.strictEqual(out.reason, 'invalid_place');
+  assert.strictEqual(out.state, s);
+  var cells = empty();
+  cells[0] = 'square';
+  var overlap = engine.applyPlacement(mkState(cells, ['dot', null, null]), 0, 0, 0);
+  assert.strictEqual(overlap.reason, 'invalid_place');
 });
 
-test('隔空合并 [2,0,2,0] -> [4,0,0,0]', function () {
-  var r = engine.move(row4([2, 0, 2, 0]), 'left');
-  assert.deepStrictEqual(r.cells.slice(0, 4), [4, 0, 0, 0]);
-  assert.strictEqual(r.gained, 4);
+test('动画期输入锁 reason=locked', function () {
+  var s = mkState(empty(), ['dot', null, null], { phase: C.PHASE.ANIMATING });
+  var out = engine.applyPlacement(s, 0, 0, 0);
+  assert.strictEqual(out.accepted, false);
+  assert.strictEqual(out.reason, 'locked');
+  assert.strictEqual(out.state, s);
 });
 
-test('每块每步最多合并一次：[2,2,4,0] -> [4,4,0,0]', function () {
-  var r = engine.move(row4([2, 2, 4, 0]), 'left');
-  assert.deepStrictEqual(r.cells.slice(0, 4), [4, 4, 0, 0]);
-  assert.strictEqual(r.gained, 4); // 仅 2+2 合并一次；4 不再参与本步合并
+test('单行消除 k=1：10 分 + 放置 1 分', function () {
+  var cells = empty();
+  for (var c = 0; c < 9; c++) cells[9 * C.SIZE + c] = 'square';
+  var out = engine.applyPlacement(mkState(cells, ['dot', null, null]), 0, 9, 9);
+  assert.strictEqual(out.result.lineCount, 1);
+  assert.deepStrictEqual(out.result.lines, { rows: [9], cols: [] });
+  assert.strictEqual(out.result.clearScore, 10);
+  assert.strictEqual(out.result.gained, 11);
+  assert.strictEqual(out.state.cells[9 * C.SIZE + 8], 0, '整行已清除');
 });
 
-test('向右滑动压紧到右侧', function () {
-  var r = engine.move(row4([2, 0, 2, 0]), 'right');
-  assert.deepStrictEqual(r.cells.slice(0, 4), [0, 0, 0, 4]);
-});
-
-test('向上滑动压紧到顶部（纵向）', function () {
-  var cells = rows([2, 0, 0, 0], [2, 0, 0, 0], [4, 0, 0, 0], [4, 0, 0, 0]);
-  var r = engine.move(cells, 'up');
-  assert.deepStrictEqual([cells[0], cells[4], cells[8], cells[12]], [2, 2, 4, 4]);
-  assert.deepStrictEqual([r.cells[0], r.cells[4], r.cells[8], r.cells[12]], [4, 8, 0, 0]);
-});
-
-test('向下滑动压紧到底部（纵向）', function () {
-  var cells = rows([2, 0, 0, 0], [2, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]);
-  var r = engine.move(cells, 'down');
-  assert.deepStrictEqual([r.cells[0], r.cells[4], r.cells[8], r.cells[12]], [0, 0, 0, 4]);
-});
-
-test('无效滑动：moved=false 且不消耗随机数', function () {
-  var cells = row4([2, 4, 8, 16]);
-  var calls = 0;
-  var fake = { next: function () { calls++; return 0.5; } };
-  var r = engine.move(cells, 'left', fake);
-  assert.strictEqual(r.moved, false);
-  assert.strictEqual(r.gained, 0);
-  assert.strictEqual(r.spawned, null);
-  assert.strictEqual(calls, 0, '无效滑动不应生成新块');
-});
-
-test('有效滑动恰好消耗两次 next()（选位 + 定值）', function () {
-  var calls = 0;
-  var fake = { next: function () { calls++; return 0.5; } };
-  engine.move(row4([0, 2, 0, 0]), 'left', fake);
-  assert.strictEqual(calls, 2);
-});
-
-test('mulberry32 同种子序列完全一致且状态可恢复', function () {
-  var a = rngLib.createRng(12345);
-  var b = rngLib.createRng(12345);
+test('双行同消 k=2：30 分', function () {
+  var cells = empty();
   var i;
-  for (i = 0; i < 20; i++) assert.strictEqual(a.next(), b.next());
-  a.next(); a.next();
-  var saved = a.getState();
-  b.setState(saved);
-  assert.strictEqual(a.next(), b.next());
+  for (i = 0; i < 9; i++) cells[9 * C.SIZE + i] = 'square';
+  for (i = 0; i < 9; i++) cells[i * C.SIZE + 9] = 'square';
+  var out = engine.applyPlacement(mkState(cells, ['dot', null, null]), 0, 9, 9);
+  assert.strictEqual(out.result.lineCount, 2);
+  assert.strictEqual(out.result.clearScore, 30);
+  assert.strictEqual(out.result.gained, 31);
 });
 
-test('生成顺序固定：先空位索引再 2/4', function () {
-  var cells = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
-  var seq = [0.0, 0.99];
-  var k = 0;
-  var fake = { next: function () { return seq[k++]; } };
-  var s = board.spawnTile(cells, fake);
-  assert.strictEqual(s.index, 0);  // 第一次 next 决定索引
-  assert.strictEqual(s.value, 2);  // 第二次 next=0.99 >= 0.1 -> 2
-  assert.strictEqual(cells[0], 2);
+test('三行同消 k=3：60 分', function () {
+  var cells = empty();
+  var i;
+  for (i = 0; i < 9; i++) {
+    cells[8 * C.SIZE + i] = 'square';
+    cells[9 * C.SIZE + i] = 'square';
+  }
+  for (i = 0; i < 8; i++) cells[i * C.SIZE + 9] = 'square';
+  var out = engine.applyPlacement(mkState(cells, ['v2', null, null]), 0, 8, 9);
+  assert.strictEqual(out.result.lineCount, 3);
+  assert.strictEqual(out.result.clearScore, 60);
+  assert.strictEqual(out.result.gained, 62);
 });
 
-test('hasMoves：有空位/相邻相等为真，紧凑棋盘为假', function () {
-  assert.strictEqual(board.hasMoves(rows([2, 4, 8, 16], [4, 2, 4, 2], [2, 4, 2, 4], [4, 2, 4, 0])), true);
-  assert.strictEqual(board.hasMoves(rows([2, 2, 8, 16], [4, 2, 4, 2], [2, 4, 2, 4], [4, 2, 4, 8])), true);
-  assert.strictEqual(board.hasMoves(rows([2, 4, 2, 4], [4, 2, 4, 2], [2, 4, 2, 4], [4, 2, 4, 2])), false);
+test('四行同消 k=4：100 分', function () {
+  var cells = empty();
+  var i;
+  for (i = 0; i < 9; i++) {
+    cells[7 * C.SIZE + i] = 'square';
+    cells[8 * C.SIZE + i] = 'square';
+    cells[9 * C.SIZE + i] = 'square';
+  }
+  for (i = 0; i < 7; i++) cells[i * C.SIZE + 9] = 'square';
+  var out = engine.applyPlacement(mkState(cells, ['v3', null, null]), 0, 7, 9);
+  assert.strictEqual(out.result.lineCount, 4);
+  assert.strictEqual(out.result.clearScore, 100);
+  assert.strictEqual(out.result.gained, 103);
 });
 
-test('checkStatus：优先胜利，其次失败', function () {
-  var won = row4([2048, 0, 0, 0]);
-  assert.strictEqual(engine.checkStatus(won), C.PHASE.WON);
-  var lost = rows([2, 4, 2, 4], [4, 2, 4, 2], [2, 4, 2, 4], [4, 2, 4, 2]);
-  assert.strictEqual(engine.checkStatus(lost), C.PHASE.LOST);
-  assert.strictEqual(engine.checkStatus(board.createEmptyBoard()), null);
+test('clearScore 公式：k=0/1/2/3/4', function () {
+  assert.strictEqual(C.clearScore(0), 0);
+  assert.strictEqual(C.clearScore(1), 10);
+  assert.strictEqual(C.clearScore(2), 30);
+  assert.strictEqual(C.clearScore(3), 60);
+  assert.strictEqual(C.clearScore(4), 100);
 });
 
-test('得分按合并后的值累加', function () {
-  var r = engine.move(row4([8, 8, 16, 0]), 'left');
-  assert.deepStrictEqual(r.cells.slice(0, 4), [16, 16, 0, 0]);
-  assert.strictEqual(r.gained, 16);
+test('三槽全空时补块：推进 rngState、补满 3 个合法形状', function () {
+  var s = mkState(empty(), ['dot', null, null]);
+  var out = engine.applyPlacement(s, 0, 0, 0);
+  assert.strictEqual(out.result.refilled, true);
+  assert.strictEqual(out.state.tray.length, 3);
+  assert.ok(out.state.tray.every(shapes.isValidKey));
+  assert.notStrictEqual(out.state.rngState, s.rngState);
+  assert.strictEqual(out.state.seed, s.seed);
 });
 
-test('trace 按结果块记录 from/to，merges 单独标注合并位置', function () {
-  var r = engine.move(row4([2, 0, 2, 0]), 'left');
-  assert.strictEqual(r.trace.length, 1); // 合并后的结果块只有一条轨迹
-  assert.strictEqual(r.trace[0].from, 0);
-  assert.strictEqual(r.trace[0].to, 0);
-  assert.strictEqual(r.merges.length, 1);
-  assert.strictEqual(r.merges[0].index, 0);
-  assert.strictEqual(r.merges[0].value, 4);
+test('未用尽三槽时不补块、rngState 不变', function () {
+  var s = mkState(empty(), ['dot', 'h2', null]);
+  var out = engine.applyPlacement(s, 0, 0, 0);
+  assert.strictEqual(out.result.refilled, false);
+  assert.strictEqual(out.state.tray[0], null);
+  assert.strictEqual(out.state.tray[1], 'h2');
+  assert.strictEqual(out.state.rngState, s.rngState);
+});
 
-  var shifted = engine.move(row4([0, 2, 0, 0]), 'left');
-  assert.strictEqual(shifted.trace.length, 1);
-  assert.strictEqual(shifted.trace[0].from, 1);
-  assert.strictEqual(shifted.trace[0].to, 0);
-  assert.strictEqual(shifted.merges.length, 0);
+test('无解判定：孤立空格 + 横条 -> OVER', function () {
+  var cells = checkerboard();
+  var s = mkState(cells, ['dot', 'h2', 'h2']);
+  var out = engine.applyPlacement(s, 0, 0, 1);
+  assert.strictEqual(out.accepted, true);
+  assert.strictEqual(out.result.lineCount, 0);
+  assert.strictEqual(out.state.pending.nextPhase, C.PHASE.OVER);
+  assert.strictEqual(engine.commitPlacement(out.state).phase, C.PHASE.OVER);
+});
+
+test('仍有合法落点 -> READY', function () {
+  var cells = checkerboard();
+  var s = mkState(cells, ['dot', 'dot', 'dot']);
+  var out = engine.applyPlacement(s, 0, 0, 1);
+  assert.strictEqual(out.state.pending.nextPhase, C.PHASE.READY);
+});
+
+test('放置后进入 ANIMATING，pending 记录下一相位与 best 更新', function () {
+  var s = mkState(empty(), ['dot', null, null], { best: 0 });
+  var out = engine.applyPlacement(s, 0, 0, 0);
+  assert.strictEqual(out.state.phase, C.PHASE.ANIMATING);
+  assert.strictEqual(out.state.pending.nextPhase, C.PHASE.READY);
+  assert.strictEqual(out.state.best, 1);
+  assert.ok(out.state.best >= out.state.score);
+});
+
+test('commitPlacement：ANIMATING -> READY 并清空 pending', function () {
+  var s = mkState(empty(), ['dot', null, null]);
+  var moving = engine.applyPlacement(s, 0, 0, 0).state;
+  var done = engine.commitPlacement(moving);
+  assert.strictEqual(done.phase, C.PHASE.READY);
+  assert.strictEqual(done.pending, null);
+  assert.deepStrictEqual(done.cells, moving.cells);
+  assert.strictEqual(engine.commitPlacement(done), done, '非 ANIMATING 不变');
+});
+
+test('commitPlacement：ANIMATING -> OVER', function () {
+  var s = mkState(checkerboard(), ['dot', 'h2', 'h2']);
+  var moving = engine.applyPlacement(s, 0, 0, 1).state;
+  assert.strictEqual(engine.commitPlacement(moving).phase, C.PHASE.OVER);
+});
+
+test('applyPlacement 为纯函数：原 state 与 cells 不被修改', function () {
+  var s = mkState(empty(), ['h2', null, null]);
+  var beforeCells = s.cells.slice();
+  var beforeTray = s.tray.slice();
+  var out = engine.applyPlacement(s, 0, 0, 0);
+  assert.deepStrictEqual(s.cells, beforeCells);
+  assert.deepStrictEqual(s.tray, beforeTray);
+  assert.strictEqual(s.phase, C.PHASE.READY);
+  assert.notStrictEqual(out.state.cells, s.cells);
+});
+
+test('result 携带消除动画所需的行列与索引数据', function () {
+  var cells = empty();
+  var i;
+  for (i = 0; i < 9; i++) cells[9 * C.SIZE + i] = 'square';
+  for (i = 0; i < 9; i++) cells[i * C.SIZE + 9] = 'square';
+  var out = engine.applyPlacement(mkState(cells, ['dot', null, null]), 0, 9, 9);
+  assert.deepStrictEqual(out.result.placedIndices, [99]);
+  assert.strictEqual(out.result.placedCount, 1);
+  assert.deepStrictEqual(out.result.lines, { rows: [9], cols: [9] });
+  assert.strictEqual(out.result.clearedIndices.length, 19);
 });
 
 console.log('  -> ' + passed + ' passed');

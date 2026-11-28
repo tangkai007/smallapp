@@ -1,9 +1,10 @@
 .page {
   min-height: 100vh;
-  padding: 0 32rpx;
+  padding: 0 24rpx;
   display: flex;
   flex-direction: column;
   align-items: center;
+  background: #f1f5f9;
 }
 
 .safe-top {
@@ -16,31 +17,30 @@
   height: env(safe-area-inset-bottom);
 }
 
-.header {
-  width: 686rpx;
+.hud {
+  width: 702rpx;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin: 16rpx 0 20rpx;
+  margin: 20rpx 0 14rpx;
 }
 
-.title-wrap {
+.brand {
   display: flex;
   flex-direction: column;
 }
 
 .title {
-  font-size: 88rpx;
+  font-size: 56rpx;
   font-weight: 800;
-  line-height: 1;
-  color: #776e65;
-  letter-spacing: -2rpx;
+  line-height: 1.1;
+  color: #1e293b;
 }
 
 .subtitle {
   font-size: 22rpx;
-  color: #a39489;
-  margin-top: 8rpx;
+  color: #64748b;
+  margin-top: 6rpx;
 }
 
 .scores {
@@ -49,12 +49,11 @@
 }
 
 .score-box {
-  position: relative;
-  min-width: 150rpx;
-  padding: 14rpx 18rpx;
+  min-width: 158rpx;
+  padding: 12rpx 18rpx;
   margin-left: 14rpx;
-  background: #bbada0;
-  border-radius: 10rpx;
+  background: #1e293b;
+  border-radius: 12rpx;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -62,50 +61,38 @@
 
 .score-label {
   font-size: 22rpx;
-  color: #eee4da;
+  color: #94a3b8;
 }
 
 .score-value {
-  font-size: 42rpx;
+  font-size: 40rpx;
   font-weight: 700;
   color: #fff;
   line-height: 1.2;
 }
 
-.record-badge {
-  position: absolute;
-  top: -20rpx;
-  right: -14rpx;
-  background: #f65e3b;
-  color: #fff;
-  font-size: 20rpx;
-  padding: 4rpx 10rpx;
-  border-radius: 18rpx;
-  white-space: nowrap;
-}
-
 .toolbar {
-  width: 686rpx;
+  width: 702rpx;
   display: flex;
   flex-direction: row;
   justify-content: flex-end;
-  margin-bottom: 20rpx;
+  margin-bottom: 10rpx;
 }
 
 .tool-btn {
-  margin: 0 0 0 14rpx;
-  padding: 0 22rpx;
-  height: 64rpx;
-  line-height: 60rpx;
-  font-size: 26rpx;
-  background: #eee4da;
-  color: #776e65;
+  margin: 0 0 0 12rpx;
+  padding: 0 20rpx;
+  height: 60rpx;
+  line-height: 56rpx;
+  font-size: 24rpx;
+  background: #e2e8f0;
+  color: #334155;
   border-radius: 10rpx;
   border: none;
 }
 
 .tool-btn.primary {
-  background: #8f7a66;
+  background: #1e293b;
   color: #fff;
 }
 
@@ -113,89 +100,16 @@ button::after {
   border: none;
 }
 
-.board-wrap {
-  width: 686rpx;
+.canvas-wrap {
+  width: 750rpx;
 }
 
-.board {
-  position: relative;
-  width: 686rpx;
-  height: 686rpx;
-  background: #bbada0;
-  border-radius: 16rpx;
-  overflow: hidden;
+.game-canvas {
+  width: 750rpx;
+  height: 960rpx;
 }
 
-.bg-layer {
-  width: 686rpx;
-  height: 686rpx;
-  padding: 14rpx;
-  display: flex;
-  flex-wrap: wrap;
-  align-content: flex-start;
-}
-
-.grid-bg {
-  width: 154rpx;
-  height: 154rpx;
-  margin-right: 14rpx;
-  margin-bottom: 14rpx;
-  background: rgba(238, 228, 218, 0.35);
-  border-radius: 8rpx;
-}
-
-.tile {
-  position: absolute;
-  left: 0;
-  top: 0;
-  width: 154rpx;
-  height: 154rpx;
-  transition: transform .18s ease-out;
-  will-change: transform;
-}
-
-.tile-inner {
-  width: 100%;
-  height: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 8rpx;
-  font-size: 60rpx;
-  font-weight: 700;
-  color: #776e65;
-  background: #eee4da;
-  box-shadow: 0 2rpx 6rpx rgba(0, 0, 0, 0.06);
-}
-
-.tile-2 { background: #eee4da; color: #776e65; }
-.tile-4 { background: #ede0c8; color: #776e65; }
-.tile-8 { background: #f2b179; color: #f9f6f2; }
-.tile-16 { background: #f59563; color: #f9f6f2; }
-.tile-32 { background: #f67c5f; color: #f9f6f2; }
-.tile-64 { background: #f65e3b; color: #f9f6f2; }
-.tile-128 { background: #edcf72; color: #f9f6f2; font-size: 52rpx; }
-.tile-256 { background: #edcc61; color: #f9f6f2; font-size: 52rpx; }
-.tile-512 { background: #edc850; color: #f9f6f2; font-size: 52rpx; }
-.tile-1024 { background: #edc53f; color: #f9f6f2; font-size: 44rpx; }
-.tile-2048 { background: #edc22e; color: #f9f6f2; font-size: 44rpx; }
-.tile-super { background: #3c3a32; color: #f9f6f2; font-size: 44rpx; }
-
-.anim-spawn { animation: spawnIn .18s ease-out; }
-.anim-pop { animation: popIn .18s ease-out; }
-
-@keyframes spawnIn {
-  0% { transform: scale(0.2); opacity: 0; }
-  100% { transform: scale(1); opacity: 1; }
-}
-
-@keyframes popIn {
-  0% { transform: scale(0.6); }
-  60% { transform: scale(1.18); }
-  100% { transform: scale(1); }
-}
-
-.board-wrap.is-shake .board {
+.canvas-wrap.is-shake .game-canvas {
   animation: shake .16s ease-in-out;
 }
 
@@ -206,22 +120,22 @@ button::after {
 }
 
 .footer {
-  width: 686rpx;
+  width: 702rpx;
   display: flex;
   flex-direction: column;
   align-items: center;
-  margin-top: 24rpx;
+  margin-top: 8rpx;
 }
 
 .hint {
-  font-size: 26rpx;
-  color: #776e65;
+  font-size: 24rpx;
+  color: #475569;
 }
 
 .hint-sub {
-  font-size: 22rpx;
-  color: #a39489;
-  margin-top: 8rpx;
+  font-size: 20rpx;
+  color: #94a3b8;
+  margin-top: 6rpx;
 }
 
 .overlay {
@@ -230,7 +144,7 @@ button::after {
   top: 0;
   right: 0;
   bottom: 0;
-  background: rgba(0, 0, 0, 0.45);
+  background: rgba(15, 23, 42, 0.5);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -238,50 +152,51 @@ button::after {
 }
 
 .modal {
-  width: 600rpx;
+  width: 610rpx;
   max-height: 80vh;
   overflow: hidden;
-  background: #fffdf8;
+  background: #fff;
   border-radius: 20rpx;
-  padding: 40rpx 36rpx;
+  padding: 36rpx 32rpx;
   display: flex;
   flex-direction: column;
 }
 
 .modal-title {
-  font-size: 44rpx;
+  font-size: 42rpx;
   font-weight: 700;
-  color: #776e65;
-  margin-bottom: 20rpx;
+  color: #1e293b;
+  margin-bottom: 18rpx;
   text-align: center;
 }
 
 .modal-line {
-  font-size: 28rpx;
+  font-size: 27rpx;
   line-height: 1.7;
-  color: #776e65;
-  margin-bottom: 8rpx;
+  color: #475569;
+  margin-bottom: 6rpx;
 }
 
 .modal-btn {
-  margin-top: 24rpx;
-  height: 84rpx;
-  line-height: 84rpx;
-  background: #8f7a66;
+  margin-top: 22rpx;
+  height: 80rpx;
+  line-height: 80rpx;
+  background: #1e293b;
   color: #fff;
-  font-size: 32rpx;
+  font-size: 30rpx;
   border-radius: 12rpx;
 }
 
-.modal-btn.ghost {
-  background: #eee4da;
-  color: #776e65;
-}
-
 .result-score {
-  font-size: 36rpx;
+  font-size: 38rpx;
   font-weight: 700;
   text-align: center;
-  color: #edc22e;
-  margin: 16rpx 0;
+  color: #2563eb;
+  margin: 14rpx 0 4rpx;
+}
+
+.result-best {
+  font-size: 26rpx;
+  text-align: center;
+  color: #64748b;
 }

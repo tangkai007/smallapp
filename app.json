@@ -3,10 +3,10 @@
     "pages/game/game"
   ],
   "window": {
-    "navigationBarTitleText": "2048",
-    "navigationBarBackgroundColor": "#bbada0",
+    "navigationBarTitleText": "方块拼图",
+    "navigationBarBackgroundColor": "#1e293b",
     "navigationBarTextStyle": "white",
-    "backgroundColor": "#faf8ef",
+    "backgroundColor": "#f1f5f9",
     "backgroundTextStyle": "light",
     "pageOrientation": "portrait"
   },

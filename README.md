@@ -1,86 +1,93 @@
-# 2048 · 离线微信小游戏
+# 方块拼图 · 离线微信小游戏
 
-原生微信小程序（WXML/WXSS/JS）实现的经典 4×4 2048。全程零网络请求、资源全本地、进度本地持久化，飞行模式可玩。
+原生微信小程序（WXML/WXSS/JS）实现的 10×10 Block Puzzle。棋盘、待选区、拖拽预览与消除动画由 Canvas 2D 绘制，HUD/按钮/弹层由 WXML 承载。全程零网络请求、资源全本地、进度本地持久化，飞行模式可玩。
 
 ## 导入运行
 
 1. 打开微信开发者工具 → 导入项目。
 2. 目录选择本仓库根目录（含 `project.config.json`、`app.json`）。
 3. AppID 可选择「测试号」（配置中为 `touristappid`）；开发者工具会自动填入。
-4. 基础库建议 2.20.0 及以上；较低版本通过 `wx.canIUse` 静默降级。
-5. 编译后即可在模拟器用鼠标拖拽棋盘滑动，真机用手指滑动。
+4. 基础库建议 2.20.0 及以上；竖屏使用。
+5. 编译后即可在模拟器或真机上用手指拖动方块。
 
-无需安装依赖、无需后端、无需云开发、无需配置服务器域名。
+无需安装依赖、无需 npm、无需后端、无需云开发、无需配置服务器域名。
 
 ## 玩法
 
-- 手指在棋盘上四向滑动，所有方块同步移动。
-- 相同数字相遇合并一次，每块每步最多合并一次。
-- 每次有效移动后随机新增一块（90% 为 2，10% 为 4）。
-- 合成 2048 获胜，可选择「继续挑战」；无可合并且填满时失败。
-- 「重开」一键开始新局；最高分永久保存在本机。
+- 10×10 棋盘，每批提供 3 个不规则方块，拖到棋盘落下。
+- 放置后不可移动、不可旋转；越界或重叠会自动回弹。
+- 填满一整行或一整列即消除；三个槽用完后自动补一批新方块。
+- 剩余方块都没有合法落点时游戏结束。
+- 计分：放置得「格数×1」；同消 k 行/列得 `10×k(k+1)/2`（k=1:10 / 2:30 / 3:60 / 4:100）。
+- 无计时、无下落。最高分保存在本机。
 
 ## 目录结构
 
 ```
 project.config.json / app.json / app.js / app.wxss / sitemap.json
-pages/game/        页面与样式、触摸手势、调试桥安装
-controllers/       game-controller.js：状态机、动画 tiles、输入锁、落盘
-core/              纯 JS 逻辑（Node 可直接 require，零 wx/网络字样）
-  constants.js     尺寸、目标值、存储 key、状态枚举
-  rng.js           mulberry32，uint32 状态可序列化
-  board.js         空盘、合法性校验、生成、可走性
-  engine.js        四向拆线 + 压紧 + i+=2 合并 + 得分
-  state.js         状态机与快照序列化/恢复
-services/          唯一接触 wx API 的地方
-  storage.js       get/setStorageSync 封装 + 写满降级为只存 best
-  audio.js         本地 WAV 播放，缺失/不支持时静默降级
-assets/sounds/     4 个轻量本地音效（spawn/merge/win/lose）
-tests/             Node 单测（engine/state）与说明
+pages/game/          页面：Canvas 2D 渲染与事件转发（只做渲染）
+controllers/         game-controller.js：状态、触摸坐标映射、动画计时、落盘编排
+core/                纯 JS 逻辑（Node 可直接 require，零设备/联网字样）
+  constants.js       尺寸、计分、存储 key、状态枚举、Canvas 布局
+  shapes.js          形状集与形状袋（单一配置点）
+  rng.js             mulberry32，uint32 状态可序列化
+  board.js           合法落点、放置、满行列、消除、无解判定
+  engine.js          applyPlacement / commitPlacement 状态转移
+  state.js           新局、快照校验与恢复、落盘序列化
+services/            唯一接触 wx API 的地方
+  storage.js         get/setStorageSync 封装 + 写满降级为只存 best
+  audio.js           本地 WAV 播放，缺失/不支持时静默降级
+assets/sounds/       place / clear / over 三个自制合成音效
+tests/               Node 单测（board / engine / state / qa-supplement）与说明
 ```
+
+分层纪律：`core/` 不出现 `wx.` / 联网 / 云 / 广告字样；只有 `services/` 接触 wx API；`controllers/` 不直接调用设备能力；`pages/game/` 只做渲染与事件转发。
 
 ## 本地存储
 
 | Key | 类型 | 说明 |
 | --- | --- | --- |
-| `g2048.best` | 整数 | 历史最高分 |
-| `g2048.pref` | `{v:1,muted,tutorialDone}` | 静音与新手引导标记 |
-| `g2048.session` | `{v:1,phase,cells[16],score,won,keepPlaying,rngState,seed,savedAt}` | 当前进度；`phase` 为兼容扩展字段，旧快照缺失时由 `won/keepPlaying` 推导 |
-| `g2048.debugSeed` | 整数（可选） | 调试用固定种子，设置后新局可复现 |
+| `bp.best` | 整数 | 历史最高分 |
+| `bp.pref` | `{v:1,muted,tutorialDone}` | 静音与新手引导标记 |
+| `bp.session` | `{v:1,phase,cells[100],tray[3],score,best,rngState,seed,savedAt}` | 当前进度；`cells` 空格为 0、占用格存形状 key |
+| `bp.debugSeed` | 整数（可选） | 调试用固定种子，显式写入才启用调试桥 |
 
-策略：每次有效滑动后与 `onHide` 落盘；无效滑动不落盘；存储写满或失败时降级为只存 best、内存继续、不弹错；冷启动校验快照非法则开新局。
+策略：每次有效放置/消除后与 `onHide` 落盘；`ANIMATING` 落盘归一化为 `READY`；存储写满或失败时降级为只写 `bp.best`、内存继续、不弹错；冷启动校验快照非法则开新局。
+
+前缀 `bp.` 与旧版 2048 的 `g2048.*` 完全隔离。
 
 ## 调试桥（默认关闭）
 
-`pages/game/game.js` 的调试桥**默认关闭**，正式包不会向 `wx` 注入任何调试入口。仅在开发者工具中显式写入合法的固定种子后才会启用：
+正式包不写入 `bp.debugSeed` 时，不会向 `wx` 注入任何调试入口。仅开发者工具中显式写入合法整数后启用：
 
 ```js
-wx.setStorageSync('g2048.debugSeed', 12345) // 显式开启；重启小程序后生效
+wx.setStorageSync('bp.debugSeed', 12345) // 显式开启；重启小程序后生效
 ```
 
-启用后可在控制台使用：
+启用后可在控制台使用（同时新局会使用该固定种子，便于复现）：
 
 ```js
-wx.__G2048__.getState()          // {phase,cells,score,best,won,seed,rngState,...}
-wx.__G2048__.dispatch('left')    // 'up'|'down'|'left'|'right'
-wx.__G2048__.restart()           // 随机新局（仍受 debugSeed 影响）
-wx.__G2048__.restart(12345)      // 固定种子新局
+wx.__BP__.getState()            // {phase,cells[100],tray[3],score,best,rngState,seed,pref,pending}
+wx.__BP__.dispatch(slot, r, c)  // 在指定槽位/行列落子，返回是否接受
+wx.__BP__.restart()             // 固定种子新局
+wx.__BP__.restart(12345)        // 指定种子新局
 ```
 
-移除该 key（`wx.removeStorageSync('g2048.debugSeed')`）并重启即关闭。注意：`g2048.debugSeed` 同时会让新局使用固定种子，仅用于联调，发布前请确认用户存储中不存在该值。调试桥在页面 `onUnload` 时自动清理。
+移除该 key（`wx.removeStorageSync('bp.debugSeed')`）并重启即关闭。调试桥在页面 `onUnload` 时自动清理。
 
 ## 自测
 
 ```bash
-node tests/engine.test.js && node tests/state.test.js && node tests/qa-supplement.test.js
+node tests/board.test.js && node tests/engine.test.js && node tests/state.test.js && node tests/qa-supplement.test.js
 ```
 
-修复版最近一次结果：`engine.test.js` 16 项、`state.test.js` 15 项、`qa-supplement.test.js` 9 项，共 40 项全部通过。详见 `tests/README.md`。
+最近一次结果：`board` 18 项、`engine` 18 项、`state` 13 项、`qa-supplement` 15 项，共 **64 项全部通过**。详见 `tests/README.md`。
 
-## 已知限制
+## 已知限制与风险
 
-- 未适配平板/折叠屏的宽屏布局，`pageOrientation` 固定为竖屏。
-- 音效为极简合成 WAV；若设备不支持 WAV 解码会自动静默，不影响玩法。
+- 当前环境无法运行微信开发者工具 / MCP 真机调试，Canvas 渲染与冷启动 ≤5s 需在 iPhone 13/14 上实测。
+- 任务附件中的架构冻结记录写的是 Cocos Creator 3.8.x；本次按客户「进入开发」指令中给定的原生 WXML/WXSS/JS + Canvas 2D 基线实现，请确认最终口径。
+- 音效为极简合成 WAV；若设备不支持解码会自动静默，不影响玩法。素材来源为自制合成，版权与最终选型待 Q4 确认。
 - 本地存储容量由微信决定；写满时仅保证最高分落盘，当局进度可能丢失。
 - `touristappid` 仅用于开发导入；正式发布需在微信公众平台替换为自己小程序的 AppID。
-- 未在真机上逐型号验证基础库 2.20.0 的渲染差异，仅按能力探测做了降级处理。
+- DAU 由客户在微信后台自验，程序内不埋点、不计数、不上报。
