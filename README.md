@@ -83,6 +83,33 @@ node tests/board.test.js && node tests/engine.test.js && node tests/state.test.j
 
 最近一次结果：`board` 18 项、`engine` 18 项、`state` 13 项、`qa-supplement` 15 项，共 **64 项全部通过**。详见 `tests/README.md`。
 
+## 本地预检
+
+零依赖预检脚本，一条命令输出红绿灯（默认不联网）：
+
+```bash
+node tools/preflight.js            # 表格 + 汇总；有红项 exit 1
+node tools/preflight.js --json     # 机器可读（stdout 仅 JSON，可直接 JSON.parse）
+node tools/preflight.js --strict   # 黄项也视为失败
+node tools/preflight.js --network  # 附加 git ls-remote origin（3 秒超时）
+```
+
+覆盖 10 个常规项 + 1 个按需项：Node >= 18、仓库根识别、`compileType` 与入口文件一致、AppID 格式、开发者工具 CLI、git 工作区/分支、四个单测、两个宿主自测、零网络静态扫描、包体预估；`--network` 时再加出网探测。
+
+| 结果 | 含义 | 退出码 |
+| --- | --- | --- |
+| 通过 | 符合预期 | 不阻断 |
+| 警告 | 不满足但不致命（`touristappid`、开发者工具缺失、包体 >2MB 等） | 默认不阻断；`--strict` 下 exit 1 |
+| 失败 | 必须修复（单测失败、命中联网 API、包体 >4MB 等） | exit 1 |
+
+CI 环境下（`CI` / `GITHUB_ACTIONS`）开发者工具、出网、分支三项自动降级为不阻断的警告，因此 `--strict` 在无开发者工具、无外网的 runner 上也能正常通过。
+
+## CI 门禁
+
+`.github/workflows/ci.yml`：push 任意分支与 pull_request 触发，`ubuntu-latest` + Node 20，不安装任何 npm 依赖。
+
+执行顺序：checkout → Node 版本校验 → 四个单测 → `layout-check` / `runtime-smoke` → `node tools/preflight.js --strict` → 汇总。任一单测或自测失败、预检出现红项，job 立即失败；连续执行不用 `continue-on-error` 掩盖。
+
 ## 已知限制与风险
 
 - 当前环境无法运行微信开发者工具 / MCP 真机调试，Canvas 渲染与冷启动 ≤5s 需在 iPhone 13/14 上实测。

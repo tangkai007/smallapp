@@ -1,0 +1,57 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  gate:
+    name: 预检与测试
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Node 版本校验（>= 18）
+        run: |
+          set -euo pipefail
+          node -v
+          node -e "var m = parseInt(process.versions.node.split('.')[0], 10); if (m < 18) { console.error('需要 Node >= 18，当前 ' + process.version); process.exit(1); }"
+
+      - name: 单元测试（board / engine / state / qa-supplement）
+        run: |
+          set -euo pipefail
+          for f in tests/board.test.js tests/engine.test.js tests/state.test.js tests/qa-supplement.test.js; do
+            echo "::group::node $f"
+            node "$f"
+            echo "::endgroup::"
+          done
+
+      - name: 宿主自测（layout-check / runtime-smoke）
+        run: |
+          set -euo pipefail
+          node tools/layout-check.js
+          node tools/runtime-smoke.js
+
+      - name: 预检门禁（preflight --strict）
+        run: node tools/preflight.js --strict
+
+      - name: 汇总
+        if: always()
+        run: |
+          echo "### CI 门禁汇总"
+          echo "- Node：$(node -v)"
+          echo "- 单测：board / engine / state / qa-supplement"
+          echo "- 宿主自测：layout-check / runtime-smoke"
+          echo "- 预检：node tools/preflight.js --strict"
+          echo "- 判级：红项必然失败；CI 内开发者工具、出网、分支项自动降级为不阻断警告。"
