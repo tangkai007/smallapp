@@ -9,9 +9,8 @@ var SOURCES = {
 
 var cache = {};
 var muted = false;
-var available = typeof wx !== 'undefined' &&
-  typeof wx.canIUse === 'function' &&
-  wx.canIUse('createInnerAudioContext');
+// 同 storage：不依赖 canIUse，避免小游戏端探错导致「永远没声音」。
+var available = typeof wx !== 'undefined' && typeof wx.createInnerAudioContext === 'function';
 
 function setMuted(v) {
   muted = !!v;
@@ -36,12 +35,11 @@ function play(name) {
   if (muted) return;
   var ctx = getContext(name);
   if (!ctx) return;
-  try {
-    ctx.stop();
-    ctx.play();
-  } catch (e) {
-    /* 静默降级 */
-  }
+  // stop() 后立刻 play() 在部分机型会吞音，改为 seek(0) 回到开头再播。
+  // 三步各自兜底：任何一步不支持都不影响后续播放。
+  try { ctx.stop(); } catch (e1) { /* 静默降级 */ }
+  try { ctx.seek(0); } catch (e2) { /* 静默降级 */ }
+  try { ctx.play(); } catch (e3) { /* 静默降级 */ }
 }
 
 function destroy() {

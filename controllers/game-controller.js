@@ -9,8 +9,10 @@ var board = require('../core/board');
 var shapes = require('../core/shapes');
 var storage = require('../services/storage');
 var audio = require('../services/audio');
+var layoutLib = require('../runtime/layout');
 
 var PHASE = C.PHASE;
+var FLYBACK_MS = 150;
 
 function GameController(page) {
   this.page = page || { setData: function () {}, render: function () {} };
@@ -18,11 +20,22 @@ function GameController(page) {
   this.drag = null;
   this.commitTimer = null;
   this.shakeTimer = null;
+  this.flyback = null;
+  this.flybackTimer = null;
+  this.animTickStart = null;
+  this.layout = layoutLib.fromConstants();
   this.scale = 1;
   this.shake = false;
+  this.shakeStartedAt = 0;
   this.showRules = false;
   this.init();
 }
+
+// 小游戏/页面在拿到真实视口后注入布局；未注入时沿用设计基准值。
+GameController.prototype.setLayout = function (layout) {
+  if (layout) this.layout = layout;
+  this._render();
+};
 
 GameController.prototype._newSeed = function () {
   var s = storage.getDebugSeed();
@@ -59,9 +72,19 @@ GameController.prototype.getViewModel = function () {
     muted: s.pref.muted,
     showTutorial: !s.pref.tutorialDone,
     showRules: this.showRules,
+    overlay: this.overlayKind(),
     shake: this.shake,
+    shakeAt: this.shakeStartedAt,
     result: s.phase === PHASE.OVER ? 'over' : '',
     clearing: (s.phase === PHASE.ANIMATING && res) ? res.lines : null,
+    flyback: this.flyback ? {
+      shapeKey: this.flyback.shapeKey,
+      x: this.flyback.x,
+      y: this.flyback.y,
+      toX: this.flyback.toX,
+      toY: this.flyback.toY,
+      startedAt: this.flyback.startedAt
+    } : null,
     drag: this.drag ? {
       slot: this.drag.slot,
       shapeKey: this.drag.shapeKey,
@@ -69,6 +92,21 @@ GameController.prototype.getViewModel = function () {
       y: this.drag.y
     } : null
   };
+};
+
+// 弹层优先级：结束 > 规则 > 一次性引导。弹层打开时输入层只放行弹层按钮。
+GameController.prototype.overlayKind = function () {
+  if (!this.state) return null;
+  if (this.state.phase === PHASE.OVER) return 'over';
+  if (this.showRules) return 'rules';
+  if (!this.state.pref.tutorialDone) return 'tutorial';
+  return null;
+};
+
+GameController.prototype.tapOverlay = function (kind) {
+  if (kind === 'tutorial') this.dismissTutorial();
+  else if (kind === 'rules') this.setRules(false);
+  else if (kind === 'over') this.restart();
 };
 
 // CSS 尺寸 -> 逻辑坐标比例；页面在 canvas 就绪时回调。
@@ -81,40 +119,21 @@ GameController.prototype._toLogical = function (x, y) {
 };
 
 GameController.prototype.getCellCenter = function (r, c) {
-  return {
-    x: L.BOARD_LEFT + L.PAD + c * (L.CELL + L.GAP) + L.CELL / 2,
-    y: L.BOARD_TOP + L.PAD + r * (L.CELL + L.GAP) + L.CELL / 2
-  };
+  return layoutLib.cellCenter(this.layout, r, c);
 };
 
 GameController.prototype.getSlotRect = function (slot) {
-  var left = (L.WIDTH - C.TRAY_SIZE * L.TRAY_SLOT_W - (C.TRAY_SIZE - 1) * L.TRAY_GAP) / 2;
-  return {
-    x: left + slot * (L.TRAY_SLOT_W + L.TRAY_GAP),
-    y: L.TRAY_TOP,
-    w: L.TRAY_SLOT_W,
-    h: L.TRAY_SLOT_H
-  };
+  return this.layout.tray.slots[slot];
 };
 
 GameController.prototype.pointToCell = function (x, y) {
   var p = this._toLogical(x, y);
-  var innerX = p.x - L.BOARD_LEFT - L.PAD;
-  var innerY = p.y - L.BOARD_TOP - L.PAD;
-  var c = Math.floor(innerX / (L.CELL + L.GAP));
-  var r = Math.floor(innerY / (L.CELL + L.GAP));
-  if (r < 0 || r >= C.SIZE || c < 0 || c >= C.SIZE) return null;
-  return { r: r, c: c };
+  return layoutLib.cellAt(this.layout, p.x, p.y);
 };
 
 GameController.prototype.pointToSlot = function (x, y) {
   var p = this._toLogical(x, y);
-  for (var i = 0; i < C.TRAY_SIZE; i++) {
-    var rect = this.getSlotRect(i);
-    if (p.x >= rect.x && p.x <= rect.x + rect.w &&
-        p.y >= rect.y && p.y <= rect.y + rect.h) return i;
-  }
-  return null;
+  return layoutLib.slotAt(this.layout, p.x, p.y);
 };
 
 GameController.prototype.onTouchStart = function (x, y) {
@@ -142,6 +161,8 @@ GameController.prototype.onTouchEnd = function (x, y) {
   this.drag = null;
   var target = this.pointToCell(x, y);
   if (!target) {
+    // 越界：残影回弹到原槽位，不落子、不落盘。
+    this._startFlyback(drag);
     this._render();
     return false;
   }
@@ -150,9 +171,30 @@ GameController.prototype.onTouchEnd = function (x, y) {
 
 GameController.prototype.onTouchCancel = function () {
   if (!this.drag) return false;
+  var drag = this.drag;
   this.drag = null;
+  this._startFlyback(drag);
   this._render();
   return true;
+};
+
+GameController.prototype._startFlyback = function (drag) {
+  var rect = this.getSlotRect(drag.slot);
+  this.flyback = {
+    shapeKey: drag.shapeKey,
+    x: drag.x,
+    y: drag.y,
+    toX: rect.x + rect.w / 2,
+    toY: rect.y + rect.h / 2,
+    startedAt: Date.now()
+  };
+  var self = this;
+  if (this.flybackTimer !== null) clearTimeout(this.flybackTimer);
+  this.flybackTimer = setTimeout(function () {
+    self.flybackTimer = null;
+    self.flyback = null;
+    self._render();
+  }, FLYBACK_MS);
 };
 
 GameController.prototype._shake = function () {
@@ -160,6 +202,7 @@ GameController.prototype._shake = function () {
   this.shake = false;
   this._render();
   this.shake = true;
+  this.shakeStartedAt = Date.now();
   this._render();
   if (this.shakeTimer !== null) clearTimeout(this.shakeTimer);
   this.shakeTimer = setTimeout(function () {
@@ -190,21 +233,63 @@ GameController.prototype.dispatch = function (slot, r, c) {
   }
 
   this.state = outcome.state;
+  this.animTickStart = null;
   this._render();          // 立即更新盘面，触发消除动画
   this.persist();          // 每次有效放置/消除后落盘
   audio.play(outcome.result.lineCount > 0 ? 'clear' : 'place');
 
   var self = this;
   this._clearCommitTimer();
-  // 180ms 兜底提交：绝不因动画未完成而卡住下一次输入（沿用 2048 思路）。
+  // 180ms 兜底提交：渲染循环正常时由 tick() 提交；setTimeout 保证后台/掉帧也不卡输入。
   this.commitTimer = setTimeout(function () {
     self.commitTimer = null;
-    self.state = stateCore.commitPlacement(self.state);
-    self._render();
-    self.persist();
-    if (self.state.phase === PHASE.OVER) audio.play('over');
+    self._commit();
   }, C.ANIM_MS);
   return true;
+};
+
+// 动画提交：由渲染循环按时间轴调用，以 setTimeout 兜底，重复调用安全。
+GameController.prototype._commit = function () {
+  if (!this.state || this.state.phase !== PHASE.ANIMATING) {
+    this._clearCommitTimer();
+    return;
+  }
+  this._clearCommitTimer();
+  this.state = stateCore.commitPlacement(this.state);
+  this.animTickStart = null;
+  this._render();
+  this.persist();
+  if (this.state.phase === PHASE.OVER) audio.play('over');
+};
+
+// 每帧调用：ANIMATING 满 ANIM_MS 后提交，替代纯 setTimeout 的计时。
+GameController.prototype.tick = function (now) {
+  if (!this.state) return;
+  if (this.state.phase !== PHASE.ANIMATING) {
+    this.animTickStart = null;
+    return;
+  }
+  if (this.animTickStart === null) {
+    this.animTickStart = (typeof now === 'number') ? now : Date.now();
+    return;
+  }
+  if (now - this.animTickStart >= C.ANIM_MS) this._commit();
+};
+
+GameController.prototype.isAnimating = function () {
+  return !!this.state && this.state.phase === PHASE.ANIMATING;
+};
+
+GameController.prototype.isDragging = function () {
+  return !!this.drag;
+};
+
+GameController.prototype.isShaking = function () {
+  return this.shake === true;
+};
+
+GameController.prototype.hasFlyback = function () {
+  return !!this.flyback;
 };
 
 GameController.prototype._finishPendingCommit = function () {
@@ -218,17 +303,34 @@ GameController.prototype.onHide = function () {
   this.persist();
 };
 
+GameController.prototype.onShow = function () {
+  // 回前台：动画时钟归零（R4），抖动立即收敛，重绘一帧。
+  this.animTickStart = null;
+  if (this.shakeTimer !== null) {
+    clearTimeout(this.shakeTimer);
+    this.shakeTimer = null;
+  }
+  this.shake = false;
+  this._render();
+};
+
 GameController.prototype.restart = function (seed) {
   this._clearCommitTimer();
   if (this.shakeTimer !== null) {
     clearTimeout(this.shakeTimer);
     this.shakeTimer = null;
   }
+  if (this.flybackTimer !== null) {
+    clearTimeout(this.flybackTimer);
+    this.flybackTimer = null;
+  }
   var s = (seed === undefined || seed === null) ? this._newSeed() : (seed >>> 0);
   var best = this.state.best;
   var pref = this.state.pref;
   this.state = stateCore.createNewGame(s, best, pref);
   this.drag = null;
+  this.flyback = null;
+  this.animTickStart = null;
   this.shake = false;
   this.showRules = false;
   this._render();
@@ -279,6 +381,11 @@ GameController.prototype.destroy = function () {
     clearTimeout(this.shakeTimer);
     this.shakeTimer = null;
   }
+  if (this.flybackTimer !== null) {
+    clearTimeout(this.flybackTimer);
+    this.flybackTimer = null;
+  }
+  this.flyback = null;
   audio.destroy();
 };
 

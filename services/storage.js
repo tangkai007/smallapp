@@ -4,10 +4,10 @@
 var K = require('../core/constants').STORAGE_KEYS;
 var stateCore = require('../core/state');
 
+// 能力探测不依赖 wx.canIUse：小游戏端该方法随基础库/工具版本时有时无，
+// 断言失败会静默降级为「不存档」，改为按方法是否存在判断，两端语义一致。
 function canUse(method) {
-  return typeof wx !== 'undefined' &&
-    typeof wx.canIUse === 'function' &&
-    wx.canIUse(method);
+  return typeof wx !== 'undefined' && typeof wx[method] === 'function';
 }
 
 function read(key, fallback) {
