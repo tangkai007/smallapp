@@ -633,7 +633,11 @@ if (opts.json) {
   } else if (blockingWarn) {
     console.log('阻断原因：--strict 下有警告项（黄项必须修复或显式降级）。');
   } else if (summary.warn > 0) {
-    console.log('提示：存在警告项，默认模式不阻断；加 --strict 可将其视为失败。');
+    if (opts.strict) {
+      console.log('提示：警告项均为 CI 环境自动降级项，不参与阻断。');
+    } else {
+      console.log('提示：存在警告项，默认模式不阻断；加 --strict 可将其视为失败。');
+    }
   }
   process.exitCode = exitCode;
 }
