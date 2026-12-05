@@ -105,6 +105,15 @@ function createRenderer(ctx, info, capsule) {
   }
 
   function drawBoard(game, ui, t) {
+    var now = Date.now();
+    var cells = ui.dropAnim ? ui.dropAnim.beforeBoard : game.board;
+
+    ctx.save();
+    if (ui.shakeUntil && now < ui.shakeUntil) {
+      var mag = ui.shakeMag || 2;
+      ctx.translate(Math.sin(now / 18) * mag, Math.cos(now / 23) * mag * 0.6);
+    }
+
     fillRR(ctx, boardX + 1, boardY + 5, boardSize, boardSize, 18, t.shadow);
     fillRR(ctx, boardX, boardY, boardSize, boardSize, 18, t.board);
     strokeRR(ctx, boardX, boardY, boardSize, boardSize, 18, t.boardEdge, 2);
@@ -127,7 +136,7 @@ function createRenderer(ctx, info, capsule) {
     ctx.restore();
 
     // 拖拽时的列提示
-    if (ui.dragging && ui.left >= 0 && game.tray[ui.selected]) {
+    if (ui_dragging_piece(game, ui)) {
       var piece = game.tray[ui.selected];
       ctx.save();
       ctx.globalAlpha = 0.1;
@@ -138,7 +147,7 @@ function createRenderer(ctx, info, capsule) {
 
     for (var rr = 0; rr < C.SIZE; rr++) {
       for (var cc = 0; cc < C.SIZE; cc++) {
-        var v = game.board[boardLib.idx(rr, cc)];
+        var v = cells[boardLib.idx(rr, cc)];
         if (v !== 0) {
           drawBlock(
             boardX + cc * cell,
@@ -152,21 +161,72 @@ function createRenderer(ctx, info, capsule) {
       }
     }
 
-    if (ui.dragging && ui.ghost && game.tray[ui.selected]) {
+    // 消除闪光：在已清空的整行/整列上压一层短暂白闪
+    if (ui.flashUntil && now < ui.flashUntil) {
+      var fa = (ui.flashUntil - now) / 180 * 0.5;
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, fa);
+      ctx.fillStyle = '#FFFFFF';
+      var fi;
+      if (ui.flashRows) {
+        for (fi = 0; fi < ui.flashRows.length; fi++) {
+          ctx.fillRect(boardX + 2, boardY + ui.flashRows[fi] * cell + 2, boardSize - 4, cell - 4);
+        }
+      }
+      if (ui.flashCols) {
+        for (fi = 0; fi < ui.flashCols.length; fi++) {
+          ctx.fillRect(boardX + ui.flashCols[fi] * cell + 2, boardY + 2, cell - 4, boardSize - 4);
+        }
+      }
+      ctx.restore();
+    }
+
+    if (ui_dragging_piece(game, ui) && ui.ghost) {
       var gp = game.tray[ui.selected];
       drawPiece(gp, boardX + ui.ghost.left * cell, boardY + ui.ghost.top * cell, cell, t, 0.3);
     }
 
+    // 落块动画：从顶部落到落点，落点前先画旧盘面
+    if (ui.dropAnim) {
+      var da = ui.dropAnim;
+      var p = Math.min(1, (now - da.start) / da.duration);
+      var ease = 1 - Math.pow(1 - p, 3);
+      var startY = boardY - da.piece.h * cell;
+      var endY = boardY + da.top * cell;
+      drawPiece(da.piece, boardX + da.left * cell, startY + (endY - startY) * ease, cell, t, 1);
+    }
+
+    // 落块尘粒
+    if (ui.particles && ui.particles.length) {
+      ctx.save();
+      for (var pi = 0; pi < ui.particles.length; pi++) {
+        var part = ui.particles[pi];
+        var life = Math.max(0, part.life / part.maxLife);
+        ctx.globalAlpha = life * 0.7;
+        ctx.fillStyle = t.blocks[part.color - 1];
+        ctx.beginPath();
+        ctx.arc(part.x, part.y, part.size * (0.6 + life * 0.6), 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
     // 堆到第 8 行起，顶部两行红色脉冲
-    var top = boardLib.stackTop(game.board);
+    var top = boardLib.stackTop(cells);
     if (top < C.SIZE && top <= 2) {
-      var pulse = 0.22 + 0.18 * Math.sin(Date.now() / 180);
+      var pulse = 0.22 + 0.18 * Math.sin(now / 180);
       ctx.save();
       ctx.globalAlpha = pulse;
       ctx.fillStyle = t.danger;
       ctx.fillRect(boardX + 2, boardY + cell * 2, boardSize - 4, 3);
       ctx.restore();
     }
+
+    ctx.restore();
+  }
+
+  function ui_dragging_piece(game, ui) {
+    return !!(ui.dragging && ui.left >= 0 && game.tray[ui.selected]);
   }
 
   function drawHeader(game, ui, t) {
@@ -219,6 +279,10 @@ function createRenderer(ctx, info, capsule) {
       var placeable = boardLib.hasAnyPlacement(game.board, piece);
       drawPiece(piece, px, py, fit, t, placeable ? 1 : 0.35);
     }
+
+    if (ui.hint && game.phase === C.PHASE.PLAYING) {
+      text(ctx, ui.hint, W / 2, slotY + slotH + 18, 12, t.sub, 'center', '400');
+    }
   }
 
   function drawButton(rect, label, t, primary) {
@@ -259,7 +323,7 @@ function createRenderer(ctx, info, capsule) {
     }
   }
 
-  function drawStart(game, t) {
+  function drawStart(game, ui, t) {
     var grad = ctx.createLinearGradient(0, 0, 0, H);
     grad.addColorStop(0, t.bgTop);
     grad.addColorStop(1, t.bgBottom);
@@ -276,31 +340,41 @@ function createRenderer(ctx, info, capsule) {
     drawButton(start, '开始游戏', t, true);
 
     drawThemeChips(t, H * 0.52 + 76);
+
+    var sound = { x: W / 2 - 70, y: H * 0.52 + 128, w: 140, h: 36 };
+    r.rects.soundStart = sound;
+    fillRR(ctx, sound.x, sound.y, sound.w, sound.h, 12, t.slot);
+    strokeRR(ctx, sound.x, sound.y, sound.w, sound.h, 12, t.slotEdge, 1);
+    text(ctx, ui.muted ? '音效：关' : '音效：开', W / 2, sound.y + 18, 13,
+      ui.muted ? t.sub : t.text, 'center', '500');
   }
 
-  function drawPause(game, t) {
+  function drawPause(game, ui, t) {
     ctx.fillStyle = 'rgba(40,24,16,0.32)';
     ctx.fillRect(0, 0, W, H);
 
     var pw = Math.min(320, W - 48);
-    var ph = 330;
+    var ph = 386;
     var px = (W - pw) / 2;
     var py = (H - ph) / 2;
     fillRR(ctx, px, py, pw, ph, 22, t.panel);
     strokeRR(ctx, px, py, pw, ph, 22, t.slotEdge, 1);
 
-    text(ctx, '已暂停', W / 2, py + 52, 26, t.text, 'center', '700');
-    text(ctx, '本局分数 ' + game.score, W / 2, py + 88, 13, t.sub, 'center', '400');
+    text(ctx, '已暂停', W / 2, py + 50, 26, t.text, 'center', '700');
+    text(ctx, '本局分数 ' + game.score, W / 2, py + 86, 13, t.sub, 'center', '400');
 
-    var resume = { x: px + 28, y: py + 120, w: pw - 56, h: 48 };
-    var restart = { x: px + 28, y: py + 180, w: pw - 56, h: 48 };
-    var theme = { x: px + 28, y: py + 240, w: pw - 56, h: 44 };
+    var resume = { x: px + 28, y: py + 116, w: pw - 56, h: 48 };
+    var restart = { x: px + 28, y: py + 174, w: pw - 56, h: 48 };
+    var sound = { x: px + 28, y: py + 232, w: pw - 56, h: 44 };
+    var theme = { x: px + 28, y: py + 288, w: pw - 56, h: 44 };
     r.rects.resume = resume;
     r.rects.restart = restart;
+    r.rects.soundPause = sound;
     r.rects.themeToggle = theme;
 
     drawButton(resume, '继续', t, true);
     drawButton(restart, '重新开始', t, false);
+    drawButton(sound, '音效：' + (ui.muted ? '关' : '开'), t, false);
     drawButton(theme, '皮肤：' + t.name, t, false);
   }
 
@@ -347,7 +421,7 @@ function createRenderer(ctx, info, capsule) {
     ctx.fillRect(0, 0, W, H);
 
     if (game.phase === C.PHASE.READY) {
-      drawStart(game, t);
+      drawStart(game, ui, t);
       return;
     }
 
@@ -355,7 +429,7 @@ function createRenderer(ctx, info, capsule) {
     drawBoard(game, ui, t);
     drawTray(game, ui, t);
 
-    if (game.phase === C.PHASE.PAUSED) drawPause(game, t);
+    if (game.phase === C.PHASE.PAUSED) drawPause(game, ui, t);
     else if (game.phase === C.PHASE.OVER) drawOver(game, t);
 
     drawMessage(ui, t);
@@ -375,6 +449,9 @@ function createRenderer(ctx, info, capsule) {
     return null;
   };
   r.hitThemeToggle = function (p) { return hit(r.rects.themeToggle, p); };
+  r.hitSound = function (p) {
+    return hit(r.rects.soundStart, p) || hit(r.rects.soundPause, p);
+  };
   r.hitTray = function (p) {
     if (!r.trayRects) return -1;
     for (var i = 0; i < r.trayRects.length; i++) {

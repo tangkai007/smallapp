@@ -26,9 +26,9 @@
 ## 运行
 
 1. 打开微信开发者工具，导入本仓库根目录（含 `game.json`、`game.js`、`project.config.json`）。
-2. `project.config.json` 中 `compileType` 为 `game`，AppID 为 `touristappid`（测试号）。
+2. `project.config.json` 中 `compileType` 为 `game`，AppID 沿用 `wxd11b7fb7bbe6d42c`。
 3. 基础库 2.20.0 及以上。
-4. 编译后即可在模拟器拖拽；真机预览需要正式小游戏 AppID。
+4. 编译后即可在模拟器拖拽；真机预览用同一 AppID 生成预览码。
 
 ## 目录
 
@@ -43,27 +43,32 @@ core/                   纯 JS 逻辑，零 wx/网络，可被 Node 直接 requi
   board.js              落点、放置、整行/列、塌落、死局判断
   game.js               状态机、托盘、消除连锁、计分、结束
 js/                     渲染与平台壳
-  platform.js           唯一接触 wx API 的层
+  platform.js           唯一接触 wx 基础 API 的层
+  audio.js              四个短音效的创建、播放、静音
   theme.js              暖木 / 奶油两套调色板
-  render.js             Canvas 2D 绘制、布局、命中区域
+  render.js             Canvas 2D 绘制、布局、动画、命中区域
   app.js                游戏循环、触摸输入、存档、场景
+assets/audio/           程序化生成的 drop/clear/chain/over 四个 WAV
+tools/gen-audio.js      音效生成脚本，可重跑
 tests/
   blockfall.test.js     核心逻辑单测，零依赖
+  smoke.test.js         假 canvas / wx 的渲染与交互冒烟测试
 ```
 
 ## 单测
 
 ```bash
 node tests/blockfall.test.js
+node tests/smoke.test.js
 ```
 
-覆盖落点、整块下落、整行/整列消除、塌落、连锁、计分、全清、死局、旋转、固定种子、补块。
+核心覆盖落点、整块下落、整行/整列消除、塌落、连锁、计分、全清、死局、旋转、固定种子、补块；冒烟覆盖四阶段渲染、开始/换肤/静音/拖拽/落子链路。
 
 ## 实现说明
 
 - 仓库原有 2048 是原生小程序（WXML/WXSS）。本分支按小游戏形态重建为原生 Canvas 2D，入口为 `game.js` + `game.json`，不引入 Cocos，原因是当前机器未安装 Cocos Creator、且 4MB 主包限制下原生渲染更稳。
 - `core/` 与渲染完全解耦，后续若要迁到引擎，可直接复用。
-- 当前为 M1 灰盒：玩法闭环、两套皮肤、分数与最高分已完成；音效、落块/消除动画、引导、暂停恢复细节属于 M2。
+- 当前为 M2 可玩版：玩法闭环、两套皮肤、落块/消除/塌落反馈、四个音效、静音开关、首次提示、暂停与结算均已完成。真机会话恢复与更多内容留到后续版本。
 
 ## V1 边界
 

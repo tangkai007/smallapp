@@ -51,6 +51,7 @@ var capsule = { top: 48, bottom: 88, left: 300, right: 390, width: 90, height: 4
 var ctx = makeCtx();
 var canvas = { width: 0, height: 0, getContext: function () { return ctx; } };
 var handlers = {};
+var played = 0;
 
 global.wx = {
   createCanvas: function () { return canvas; },
@@ -59,6 +60,16 @@ global.wx = {
   getStorageSync: function () { return ''; },
   setStorageSync: noop,
   vibrateShort: noop,
+  createInnerAudioContext: function () {
+    return {
+      src: '',
+      volume: 1,
+      obeyMuteSwitch: true,
+      playbackRate: 1,
+      play: function () { played++; },
+      stop: noop
+    };
+  },
   onTouchStart: function (fn) { handlers.start = fn; },
   onTouchMove: function (fn) { handlers.move = fn; },
   onTouchEnd: function (fn) { handlers.end = fn; },
@@ -73,6 +84,7 @@ var createRenderer = require('../js/render').createRenderer;
 function baseUi(theme) {
   return {
     theme: theme || 'wood',
+    muted: false,
     selected: -1,
     dragging: false,
     moved: false,
@@ -83,7 +95,15 @@ function baseUi(theme) {
     lastLeft: -1,
     invalid: false,
     message: '',
-    messageUntil: 0
+    messageUntil: 0,
+    dropAnim: null,
+    particles: [],
+    flashRows: null,
+    flashCols: null,
+    flashUntil: 0,
+    shakeUntil: 0,
+    shakeMag: 0,
+    hint: ''
   };
 }
 
@@ -127,6 +147,12 @@ test('启动、换肤、选中、拖拽、落子整条链路', function () {
   assert.ok(app && app.game && app.renderer);
 
   // 首帧已绘制，开始页命中区域可用。
+  var sound = app.renderer.rects.soundStart;
+  handlers.start({ touches: [{ clientX: sound.x + 2, clientY: sound.y + 2 }] });
+  assert.strictEqual(app.ui.muted, true);
+  handlers.start({ touches: [{ clientX: sound.x + 2, clientY: sound.y + 2 }] });
+  assert.strictEqual(app.ui.muted, false);
+
   var cream = app.renderer.rects.themeCream;
   handlers.start({ touches: [{ clientX: cream.x + 2, clientY: cream.y + 2 }] });
   assert.strictEqual(app.ui.theme, 'cream');
@@ -149,6 +175,8 @@ test('启动、换肤、选中、拖拽、落子整条链路', function () {
   assert.strictEqual(app.game.tray[0], null, '第一块已放下');
   assert.ok(app.game.score > 0, '分数有增长');
   assert.strictEqual(app.ui.dragging, false);
+  assert.ok(played > 0, '落子音效已触发');
+  assert.ok(app.ui.dropAnim, '落块动画已启动');
 });
 
 test('三块用完自动补三块', function () {

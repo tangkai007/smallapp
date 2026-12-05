@@ -4,6 +4,7 @@ var C = require('../core/constants');
 var Game = require('../core/game');
 var boardLib = require('../core/board');
 var platform = require('./platform');
+var audio = require('./audio');
 var createRenderer = require('./render').createRenderer;
 
 function newSeed() {
@@ -12,8 +13,13 @@ function newSeed() {
 
 function loadPref() {
   var p = platform.getStorage(C.STORAGE.PREF, null);
-  if (p && (p.theme === 'wood' || p.theme === 'cream')) return p;
-  return { theme: 'wood' };
+  var out = { theme: 'wood', muted: false, tutorialDone: false };
+  if (p) {
+    if (p.theme === 'wood' || p.theme === 'cream') out.theme = p.theme;
+    if (p.muted === true) out.muted = true;
+    if (p.tutorialDone === true) out.tutorialDone = true;
+  }
+  return out;
 }
 
 function loadBest() {
@@ -40,6 +46,7 @@ function boot() {
 
   var ui = {
     theme: pref.theme,
+    muted: pref.muted,
     selected: -1,
     dragging: false,
     moved: false,
@@ -50,17 +57,39 @@ function boot() {
     lastLeft: -1,
     invalid: false,
     message: '',
-    messageUntil: 0
+    messageUntil: 0,
+    dropAnim: null,
+    particles: [],
+    flashRows: null,
+    flashCols: null,
+    flashUntil: 0,
+    shakeUntil: 0,
+    shakeMag: 0,
+    hint: pref.tutorialDone ? '' : '拖到某一列松手 · 点按方块旋转'
   };
 
+  audio.init();
+  audio.setMuted(ui.muted);
+
   function savePref() {
-    platform.setStorage(C.STORAGE.PREF, { theme: ui.theme });
+    platform.setStorage(C.STORAGE.PREF, {
+      theme: ui.theme,
+      muted: ui.muted,
+      tutorialDone: pref.tutorialDone
+    });
   }
 
   function setTheme(id) {
     if (id !== 'wood' && id !== 'cream') return;
     ui.theme = id;
     pref.theme = id;
+    savePref();
+  }
+
+  function toggleSound() {
+    ui.muted = !ui.muted;
+    pref.muted = ui.muted;
+    audio.setMuted(ui.muted);
     savePref();
   }
 
@@ -72,6 +101,11 @@ function boot() {
     ui.ghost = null;
     ui.invalid = false;
     ui.message = '';
+    ui.dropAnim = null;
+    ui.particles = [];
+    ui.flashRows = null;
+    ui.flashCols = null;
+    ui.hint = '';
   }
 
   function point(e) {
@@ -92,16 +126,57 @@ function boot() {
     ui.invalid = top === null;
   }
 
+  function spawnDust(piece, top, left) {
+    var cell = renderer.cell;
+    for (var i = 0; i < piece.cells.length; i++) {
+      var r = piece.cells[i][0];
+      var c = piece.cells[i][1];
+      ui.particles.push({
+        x: renderer.boardX + (left + c + 0.5) * cell,
+        y: renderer.boardY + (top + r + 1) * cell,
+        vx: (Math.random() - 0.5) * 0.1,
+        vy: -0.04 - Math.random() * 0.06,
+        life: 220 + Math.random() * 120,
+        maxLife: 340,
+        size: 1.5 + Math.random() * 2,
+        color: piece.color
+      });
+    }
+  }
+
+  function updateParticles(dt) {
+    for (var i = ui.particles.length - 1; i >= 0; i--) {
+      var p = ui.particles[i];
+      p.life -= dt;
+      if (p.life <= 0) {
+        ui.particles.splice(i, 1);
+        continue;
+      }
+      p.vy += 0.0005 * dt;
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+    }
+  }
+
   function handleEvents(events) {
+    var now = Date.now();
     for (var i = 0; i < events.length; i++) {
       var e = events[i];
       if (e.type === 'place') {
+        audio.play('drop');
         platform.vibrate('light');
       } else if (e.type === 'clear') {
         ui.message = e.combo > 1 ? '连锁 ×' + e.combo : '消除 +' + e.gain;
-        ui.messageUntil = Date.now() + 900;
+        ui.messageUntil = now + 900;
+        ui.flashRows = e.rows;
+        ui.flashCols = e.cols;
+        ui.flashUntil = now + 180;
+        ui.shakeUntil = now + 150;
+        ui.shakeMag = e.combo > 1 ? 3.5 : 2.5;
+        audio.play(e.combo > 1 ? 'chain' : 'clear', e.combo);
         platform.vibrate(e.combo > 1 ? 'medium' : 'light');
       } else if (e.type === 'over') {
+        audio.play('over');
         platform.vibrate('heavy');
       }
     }
@@ -112,12 +187,12 @@ function boot() {
   }
 
   function onStart(p) {
+    audio.init();
+
     if (game.phase === C.PHASE.READY) {
       if (renderer.hitStart(p)) game.start();
-      else {
-        var th = renderer.hitTheme(p);
-        if (th) setTheme(th);
-      }
+      else if (renderer.hitTheme(p)) setTheme(renderer.hitTheme(p));
+      else if (renderer.hitSound(p)) toggleSound();
       return;
     }
 
@@ -134,10 +209,12 @@ function boot() {
       if (renderer.hitResume(p)) game.resume();
       else if (renderer.hitRestart(p)) finishRound();
       else if (renderer.hitThemeToggle(p)) setTheme(ui.theme === 'wood' ? 'cream' : 'wood');
+      else if (renderer.hitSound(p)) toggleSound();
       return;
     }
 
     if (game.phase === C.PHASE.PLAYING) {
+      if (ui.dropAnim) return;
       if (renderer.hitPause(p)) {
         game.pause();
         return;
@@ -168,12 +245,13 @@ function boot() {
     var moved = ui.moved;
     var left = ui.lastLeft;
     var canDrop = !!ui.ghost;
+    var piece = game.tray[idx];
 
     ui.dragging = false;
     ui.ghost = null;
     ui.invalid = false;
 
-    if (idx < 0) return;
+    if (idx < 0 || !piece) return;
 
     if (!moved) {
       game.rotate(idx);
@@ -181,8 +259,27 @@ function boot() {
     }
 
     if (canDrop) {
+      var beforeBoard = game.board.slice();
       var res = game.drop(idx, left);
-      if (res.ok) handleEvents(res.events);
+      if (res.ok) {
+        ui.dropAnim = {
+          beforeBoard: beforeBoard,
+          piece: piece,
+          top: res.top,
+          left: res.left,
+          start: Date.now(),
+          duration: 110
+        };
+        spawnDust(piece, res.top, res.left);
+        ui.shakeUntil = Date.now() + 90;
+        ui.shakeMag = 1.8;
+        if (!pref.tutorialDone) {
+          pref.tutorialDone = true;
+          ui.hint = '';
+          savePref();
+        }
+        handleEvents(res.events);
+      }
     }
     ui.selected = -1;
     ui.left = -1;
@@ -203,7 +300,13 @@ function boot() {
     if (game.phase === C.PHASE.PLAYING) game.pause();
   });
 
+  var last = Date.now();
   function frame() {
+    var now = Date.now();
+    var dt = Math.min(40, now - last);
+    last = now;
+    if (ui.dropAnim && now - ui.dropAnim.start >= ui.dropAnim.duration) ui.dropAnim = null;
+    updateParticles(dt);
     renderer.draw(game, ui);
     if (typeof requestAnimationFrame === 'function') requestAnimationFrame(frame);
     else setTimeout(frame, 16);
@@ -220,7 +323,7 @@ function boot() {
     };
   }
 
-  return { game: game, renderer: renderer, ui: ui };
+  return { game: game, renderer: renderer, ui: ui, audio: audio };
 }
 
 module.exports = { boot: boot };
