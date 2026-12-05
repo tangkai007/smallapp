@@ -6,20 +6,27 @@ var hasWx = typeof wx !== 'undefined';
 var FILES = {
   drop: 'assets/audio/drop.wav',
   clear: 'assets/audio/clear.wav',
+  rotate: 'assets/audio/rotate.wav',
   chain: 'assets/audio/chain.wav',
-  over: 'assets/audio/over.wav'
+  over: 'assets/audio/over.wav',
+  bgm: 'assets/audio/bgm.wav'
 };
 
 var VOLUME = {
-  drop: 0.4,
+  drop: 0.45,
   clear: 0.5,
+  rotate: 0.35,
   chain: 0.5,
-  over: 0.55
+  over: 0.55,
+  bgm: 0.4
 };
+
+var LOOPS = { bgm: true };
 
 var ctxs = {};
 var muted = false;
 var ready = false;
+var bgmWanted = false;
 
 function init() {
   if (!hasWx || !wx.createInnerAudioContext || ready) return;
@@ -29,6 +36,7 @@ function init() {
       var a = wx.createInnerAudioContext();
       a.src = FILES[k];
       a.volume = VOLUME[k];
+      a.loop = !!LOOPS[k];
       a.obeyMuteSwitch = true;
       ctxs[k] = a;
     } catch (e) {
@@ -40,7 +48,7 @@ function init() {
 function play(name, combo) {
   if (muted) return;
   var a = ctxs[name];
-  if (!a) return;
+  if (!a || LOOPS[name]) return;
   try {
     a.stop();
     a.volume = VOLUME[name] || 0.5;
@@ -55,11 +63,45 @@ function play(name, combo) {
   }
 }
 
+function startBgm() {
+  bgmWanted = true;
+  if (muted) return;
+  var a = ctxs.bgm;
+  if (!a) return;
+  try {
+    a.volume = VOLUME.bgm;
+    a.play();
+  } catch (e) {}
+}
+
+function pauseBgm() {
+  var a = ctxs.bgm;
+  if (!a) return;
+  try { a.pause(); } catch (e) {}
+}
+
+function resumeBgm() {
+  if (!bgmWanted || muted) return;
+  var a = ctxs.bgm;
+  if (!a) return;
+  try { a.play(); } catch (e) {}
+}
+
+function stopBgm() {
+  bgmWanted = false;
+  var a = ctxs.bgm;
+  if (!a) return;
+  try { a.stop(); } catch (e) {}
+}
+
 function setMuted(v) {
   muted = !!v;
-  if (!muted) return;
-  for (var k in ctxs) {
-    try { ctxs[k].stop(); } catch (e) {}
+  if (muted) {
+    for (var k in ctxs) {
+      try { ctxs[k].stop(); } catch (e) {}
+    }
+  } else {
+    resumeBgm();
   }
 }
 
@@ -70,6 +112,10 @@ function isMuted() {
 module.exports = {
   init: init,
   play: play,
+  startBgm: startBgm,
+  pauseBgm: pauseBgm,
+  resumeBgm: resumeBgm,
+  stopBgm: stopBgm,
   setMuted: setMuted,
   isMuted: isMuted
 };

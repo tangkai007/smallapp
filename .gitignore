@@ -3,3 +3,5 @@
 chrome-prof/
 node_modules/
 *.log
+artifacts/
+assets/audio/raw/

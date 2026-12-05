@@ -90,12 +90,14 @@ function boot() {
     ui.muted = !ui.muted;
     pref.muted = ui.muted;
     audio.setMuted(ui.muted);
+    if (!ui.muted && game.phase !== C.PHASE.PLAYING) audio.pauseBgm();
     savePref();
   }
 
   function finishRound() {
     game.reset(newSeed(), game.best);
     game.start();
+    audio.startBgm();
     ui.selected = -1;
     ui.dragging = false;
     ui.ghost = null;
@@ -176,6 +178,7 @@ function boot() {
         audio.play(e.combo > 1 ? 'chain' : 'clear', e.combo);
         platform.vibrate(e.combo > 1 ? 'medium' : 'light');
       } else if (e.type === 'over') {
+        audio.stopBgm();
         audio.play('over');
         platform.vibrate('heavy');
       }
@@ -190,8 +193,9 @@ function boot() {
     audio.init();
 
     if (game.phase === C.PHASE.READY) {
-      if (renderer.hitStart(p)) game.start();
-      else if (renderer.hitTheme(p)) setTheme(renderer.hitTheme(p));
+      if (renderer.hitStart(p)) {
+        if (game.start()) audio.startBgm();
+      } else if (renderer.hitTheme(p)) setTheme(renderer.hitTheme(p));
       else if (renderer.hitSound(p)) toggleSound();
       return;
     }
@@ -206,8 +210,10 @@ function boot() {
     }
 
     if (game.phase === C.PHASE.PAUSED) {
-      if (renderer.hitResume(p)) game.resume();
-      else if (renderer.hitRestart(p)) finishRound();
+      if (renderer.hitResume(p)) {
+        game.resume();
+        audio.resumeBgm();
+      } else if (renderer.hitRestart(p)) finishRound();
       else if (renderer.hitThemeToggle(p)) setTheme(ui.theme === 'wood' ? 'cream' : 'wood');
       else if (renderer.hitSound(p)) toggleSound();
       return;
@@ -217,6 +223,7 @@ function boot() {
       if (ui.dropAnim) return;
       if (renderer.hitPause(p)) {
         game.pause();
+        audio.pauseBgm();
         return;
       }
       var idx = renderer.hitTray(p);
@@ -254,7 +261,7 @@ function boot() {
     if (idx < 0 || !piece) return;
 
     if (!moved) {
-      game.rotate(idx);
+      if (game.rotate(idx)) audio.play('rotate');
       return;
     }
 
@@ -297,7 +304,10 @@ function boot() {
   }
 
   platform.onHide(function () {
-    if (game.phase === C.PHASE.PLAYING) game.pause();
+    if (game.phase === C.PHASE.PLAYING) {
+      game.pause();
+      audio.pauseBgm();
+    }
   });
 
   var last = Date.now();

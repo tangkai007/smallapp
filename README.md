@@ -44,16 +44,27 @@ core/                   纯 JS 逻辑，零 wx/网络，可被 Node 直接 requi
   game.js               状态机、托盘、消除连锁、计分、结束
 js/                     渲染与平台壳
   platform.js           唯一接触 wx 基础 API 的层
-  audio.js              四个短音效的创建、播放、静音
+  audio.js              音效与 BGM 的创建、播放、暂停、静音
   theme.js              暖木 / 奶油两套调色板
   render.js             Canvas 2D 绘制、布局、动画、命中区域
   app.js                游戏循环、触摸输入、存档、场景
-assets/audio/           程序化生成的 drop/clear/chain/over 四个 WAV
-tools/gen-audio.js      音效生成脚本，可重跑
+assets/audio/           drop/clear/rotate/chain/over 五个音效 + bgm 循环
+tools/gen-audio-stable.mjs  调用本机 Stable Audio 生成音频，可重跑
+tools/gen-audio.js     早期的程序化音效脚本，保留作兜底
 tests/
   blockfall.test.js     核心逻辑单测，零依赖
   smoke.test.js         假 canvas / wx 的渲染与交互冒烟测试
 ```
+
+## 音频生成
+
+音频由本机 `Stable Audio 3 Small-SFX` 服务生成，输出 PCM16 / 44.1kHz / 单声道，脚本再交叉淡化并降采样到 22.05kHz，控制包体。
+
+```bash
+node tools/gen-audio-stable.mjs
+```
+
+服务源码与权重在同机 `D:\workspace\workbuddy\github\stable-audio-3-demo`，脚本会自行拉起 `127.0.0.1:7860`、串行生成、下载并在结束后关闭服务。BGM 为 28 秒无缝循环；短音效按 `one_shot` 裁剪。
 
 ## 单测
 
@@ -68,12 +79,12 @@ node tests/smoke.test.js
 
 - 仓库原有 2048 是原生小程序（WXML/WXSS）。本分支按小游戏形态重建为原生 Canvas 2D，入口为 `game.js` + `game.json`，不引入 Cocos，原因是当前机器未安装 Cocos Creator、且 4MB 主包限制下原生渲染更稳。
 - `core/` 与渲染完全解耦，后续若要迁到引擎，可直接复用。
-- 当前为 M2 可玩版：玩法闭环、两套皮肤、落块/消除/塌落反馈、四个音效、静音开关、首次提示、暂停与结算均已完成。真机会话恢复与更多内容留到后续版本。
+- 当前为 M2 可玩版：玩法闭环、两套皮肤、落块/消除/塌落反馈、五个音效、轻柔 BGM、静音开关、首次提示、暂停与结算均已完成。真机会话恢复与更多内容留到后续版本。
 
 ## V1 边界
 
-不做：登录、云存档、排行榜、分享、广告、内购、每日同题、订单模式、关卡、建造 Meta、BGM、实时对战。
+不做：登录、云存档、排行榜、分享、广告、内购、每日同题、订单模式、关卡、建造 Meta、实时对战。
 
 ## 包体
 
-目标主包 ≤ 3.2 MB，红线 4 MB。当前无图片与大音频，主包主要是代码与少量程序化绘制。
+目标主包 ≤ 3.2 MB，红线 4 MB。当前代码 + 六个音频约 1.4 MB，其中 BGM 约 1.2 MB。
