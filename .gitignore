@@ -1,0 +1,5 @@
+.weixin-minigame-helper/
+.playwright-cli/
+chrome-prof/
+node_modules/
+*.log
