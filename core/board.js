@@ -1,64 +1,150 @@
 'use strict';
+
 var C = require('./constants');
 
-function createEmptyBoard() {
-  return new Array(C.CELL_COUNT).fill(0);
+function idx(r, c) {
+  return r * C.SIZE + c;
 }
 
-function cloneCells(cells) {
+function create() {
+  var cells = new Array(C.CELLS);
+  for (var i = 0; i < cells.length; i++) cells[i] = 0;
+  return cells;
+}
+
+function clone(cells) {
   return cells.slice();
 }
 
-function isPowerOfTwo(n) {
-  return n > 0 && (n & (n - 1)) === 0;
-}
-
-function isValidCells(cells) {
-  if (!Array.isArray(cells) || cells.length !== C.CELL_COUNT) return false;
+// allowAbove=true 时允许方块还没进入棋盘（r<0），用于模拟从顶部下落。
+function canPlace(board, cells, top, left, allowAbove) {
   for (var i = 0; i < cells.length; i++) {
-    var n = cells[i];
-    if (!Number.isInteger(n) || n < 0) return false;
-    if (n !== 0 && !isPowerOfTwo(n)) return false;
+    var r = top + cells[i][0];
+    var c = left + cells[i][1];
+    if (c < 0 || c >= C.SIZE) return false;
+    if (r >= C.SIZE) return false;
+    if (r < 0) {
+      if (!allowAbove) return false;
+      continue;
+    }
+    if (board[idx(r, c)] !== 0) return false;
   }
   return true;
 }
 
-function getEmptyIndices(cells) {
-  var out = [];
-  for (var i = 0; i < cells.length; i++) if (cells[i] === 0) out.push(i);
-  return out;
+// 整块刚体下落：返回落点的顶行；放不进去返回 null。
+function landingRow(board, cells, left) {
+  var h = 0;
+  for (var i = 0; i < cells.length; i++) if (cells[i][0] + 1 > h) h = cells[i][0] + 1;
+  var top = -h;
+  while (canPlace(board, cells, top + 1, left, true)) top++;
+  if (top < 0) return null;
+  if (!canPlace(board, cells, top, left, false)) return null;
+  return top;
 }
 
-// 消耗两次 next()：第一次选空位索引，第二次决定 4（10%）或 2（90%）。
-function spawnTile(cells, rng) {
-  var empties = getEmptyIndices(cells);
-  if (empties.length === 0) return null;
-  var pick = Math.floor(rng.next() * empties.length);
-  if (pick < 0) pick = 0;
-  if (pick >= empties.length) pick = empties.length - 1;
-  var index = empties[pick];
-  var value = rng.next() < C.SPAWN_FOUR_PROB ? 4 : 2;
-  cells[index] = value;
-  return { index: index, value: value };
+function place(board, cells, top, left, color) {
+  for (var i = 0; i < cells.length; i++) {
+    board[idx(top + cells[i][0], left + cells[i][1])] = color;
+  }
 }
 
-function hasMoves(cells) {
-  for (var i = 0; i < C.CELL_COUNT; i++) {
-    if (cells[i] === 0) return true;
-    var r = Math.floor(i / C.SIZE);
-    var c = i % C.SIZE;
-    if (c + 1 < C.SIZE && cells[i] === cells[i + 1]) return true;
-    if (r + 1 < C.SIZE && cells[i] === cells[i + C.SIZE]) return true;
+function fullLines(board) {
+  var rows = [];
+  var cols = [];
+  var r;
+  var c;
+  var full;
+
+  for (r = 0; r < C.SIZE; r++) {
+    full = true;
+    for (c = 0; c < C.SIZE; c++) {
+      if (board[idx(r, c)] === 0) { full = false; break; }
+    }
+    if (full) rows.push(r);
+  }
+
+  for (c = 0; c < C.SIZE; c++) {
+    full = true;
+    for (r = 0; r < C.SIZE; r++) {
+      if (board[idx(r, c)] === 0) { full = false; break; }
+    }
+    if (full) cols.push(c);
+  }
+
+  return { rows: rows, cols: cols };
+}
+
+function clearLines(board, lines) {
+  var i;
+  var r;
+  var c;
+  for (i = 0; i < lines.rows.length; i++) {
+    r = lines.rows[i];
+    for (c = 0; c < C.SIZE; c++) board[idx(r, c)] = 0;
+  }
+  for (i = 0; i < lines.cols.length; i++) {
+    c = lines.cols[i];
+    for (r = 0; r < C.SIZE; r++) board[idx(r, c)] = 0;
+  }
+}
+
+// 逐列向下压紧。消除后调用，形成"上方塌落"。
+function collapse(board) {
+  var c;
+  var r;
+  var i;
+  var vals;
+  var write;
+
+  for (c = 0; c < C.SIZE; c++) {
+    vals = [];
+    for (r = C.SIZE - 1; r >= 0; r--) {
+      if (board[idx(r, c)] !== 0) vals.push(board[idx(r, c)]);
+    }
+    write = C.SIZE - 1;
+    for (i = 0; i < vals.length; i++) {
+      board[idx(write, c)] = vals[i];
+      write--;
+    }
+    for (; write >= 0; write--) board[idx(write, c)] = 0;
+  }
+}
+
+function isPerfectClear(board) {
+  for (var i = 0; i < board.length; i++) if (board[i] !== 0) return false;
+  return true;
+}
+
+function hasAnyPlacement(board, piece) {
+  if (!piece) return false;
+  for (var left = 0; left <= C.SIZE - piece.w; left++) {
+    if (landingRow(board, piece.cells, left) !== null) return true;
   }
   return false;
 }
 
+// 最高已占用行（0 为顶行）；空盘返回 SIZE。
+function stackTop(board) {
+  for (var r = 0; r < C.SIZE; r++) {
+    for (var c = 0; c < C.SIZE; c++) {
+      if (board[idx(r, c)] !== 0) return r;
+    }
+  }
+  return C.SIZE;
+}
+
 module.exports = {
-  createEmptyBoard: createEmptyBoard,
-  cloneCells: cloneCells,
-  isPowerOfTwo: isPowerOfTwo,
-  isValidCells: isValidCells,
-  getEmptyIndices: getEmptyIndices,
-  spawnTile: spawnTile,
-  hasMoves: hasMoves
+  idx: idx,
+  create: create,
+  clone: clone,
+  canPlace: canPlace,
+  landingRow: landingRow,
+  place: place,
+  fullLines: fullLines,
+  clearLines: clearLines,
+  collapse: collapse,
+  isPerfectClear: isPerfectClear,
+  hasAnyPlacement: hasAnyPlacement,
+  stackTop: stackTop
 };
