@@ -9,6 +9,7 @@
       { "type": "folder", "value": "artifacts" },
       { "type": "folder", "value": "tools" },
       { "type": "folder", "value": "tests" },
+      { "type": "folder", "value": "icons" },
       { "type": "folder", "value": ".weixin-minigame-helper" },
       { "type": "file", "value": "README.md" },
       { "type": "file", "value": ".gitignore" }

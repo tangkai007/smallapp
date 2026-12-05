@@ -66,6 +66,14 @@ node tools/gen-audio-stable.mjs
 
 服务源码与权重在同机 `D:\workspace\workbuddy\github\stable-audio-3-demo`，脚本会自行拉起 `127.0.0.1:7860`、串行生成、下载并在结束后关闭服务。BGM 为 28 秒无缝循环；短音效按 `one_shot` 裁剪。
 
+## 图标
+
+- `icons/blockfall-icon.png`：512×512，79 KB，用于微信小游戏后台头像。
+- `icons/blockfall-icon-144.png`：144×144 预览版。
+- `icons/blockfall-icon.svg`：矢量源文件；修改 `tools/gen-icon.js` 后运行 `node tools/gen-icon.js` 重新生成。
+
+图标不参与游戏运行，`packOptions` 已忽略 `icons/`。
+
 ## 单测
 
 ```bash
